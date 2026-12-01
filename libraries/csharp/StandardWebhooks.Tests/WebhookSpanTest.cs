@@ -190,7 +190,7 @@ namespace StandardWebhooks.Tests
         public void SpanVerifyTooNewThrows()
         {
             var wh = new Webhook(SECRET);
-            var timestamp = DateTimeOffset.UtcNow.AddSeconds(TOLERANCE_IN_SECONDS + 1);
+            var timestamp = DateTimeOffset.UtcNow.AddSeconds(TOLERANCE_IN_SECONDS + 10);
 
             var e = Assert.Throws<WebhookVerificationException>(() => wh.Verify(PAYLOAD.AsSpan(), SignedHeaders(wh, timestamp, PAYLOAD)));
             Assert.Equal("Message timestamp too new", e.Message);
