@@ -11,6 +11,15 @@ var wh = new Webhook(base64Secret);
 wh.Verify(webhookPayload, webhookHeaders);
 ```
 
+There are also span based overloads, which don't copy the payload:
+
+```cs
+// headersProvider is called with "webhook-id", "webhook-timestamp" and "webhook-signature"
+wh.Verify(payloadSpan, webhookHeaders.Get);
+
+string signature = wh.Sign(msgId.AsSpan(), timestamp, payloadSpan);
+```
+
 Responding to [endpoint verification](../../spec/extensions/endpoint-verification.md):
 
 ```cs

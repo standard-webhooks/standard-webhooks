@@ -21,6 +21,12 @@ namespace StandardWebhooks
                 throw new ArgumentNullException(nameof(b));
             }
 
+            return SecureCompare(a.AsSpan(), b.AsSpan());
+        }
+
+        [MethodImpl(MethodImplOptions.NoOptimization)]
+        public static bool SecureCompare(ReadOnlySpan<char> a, ReadOnlySpan<char> b)
+        {
             if (a.Length != b.Length)
             {
                 return false;

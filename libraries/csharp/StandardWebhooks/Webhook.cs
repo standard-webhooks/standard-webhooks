@@ -39,9 +39,32 @@ namespace StandardWebhooks
 
         public void Verify(string payload, WebHeaderCollection headers)
         {
-            string msgId = headers.Get(UNBRANDED_ID_HEADER_KEY);
-            string msgSignature = headers.Get(UNBRANDED_SIGNATURE_HEADER_KEY);
-            string msgTimestamp = headers.Get(UNBRANDED_TIMESTAMP_HEADER_KEY);
+            Verify(payload.AsSpan(), headers.Get);
+        }
+
+#nullable enable annotations
+        /// <summary>
+        /// Verifies a webhook payload. The payload isn't copied, and this allocates a small, fixed amount regardless
+        /// of the payload size (plus whatever <paramref name="headersProvider"/> allocates).
+        /// </summary>
+        /// <param name="payload">The raw webhook payload.</param>
+        /// <param name="headersProvider">
+        /// Returns the value of the named request header, or null if it's missing. It's called with
+        /// <c>webhook-id</c>, <c>webhook-timestamp</c> and <c>webhook-signature</c>, so e.g. <c>headers.Get</c> can
+        /// be passed.
+        /// </param>
+        /// <exception cref="WebhookVerificationException">The webhook couldn't be verified.</exception>
+        public void Verify(ReadOnlySpan<char> payload, Func<string?, string?> headersProvider)
+#nullable restore
+        {
+            if (headersProvider == null)
+            {
+                throw new ArgumentNullException(nameof(headersProvider));
+            }
+
+            string msgId = headersProvider(UNBRANDED_ID_HEADER_KEY);
+            string msgSignature = headersProvider(UNBRANDED_SIGNATURE_HEADER_KEY);
+            string msgTimestamp = headersProvider(UNBRANDED_TIMESTAMP_HEADER_KEY);
             if (String.IsNullOrEmpty(msgId) || String.IsNullOrEmpty(msgSignature) || String.IsNullOrEmpty(msgTimestamp))
             {
                 throw new WebhookVerificationException("Missing Required Headers");
@@ -49,15 +72,23 @@ namespace StandardWebhooks
 
             var timestamp = Webhook.VerifyTimestamp(msgTimestamp);
 
-            var expectedSignature = this.Sign(msgId, timestamp, payload);
+            var expectedSignature = this.Sign(msgId.AsSpan(), timestamp, payload).AsSpan();
 
-            var passedSignatures = msgSignature.Split(' ');
-            foreach (string versionedSignature in passedSignatures)
+            // The header is a space separated list of signatures.
+            var remaining = msgSignature.AsSpan();
+            while (true)
             {
+                var separator = remaining.IndexOf(' ');
+                var versionedSignature = separator < 0 ? remaining : remaining.Slice(0, separator);
                 if (Utils.SecureCompare(expectedSignature, versionedSignature))
                 {
                     return;
                 }
+                if (separator < 0)
+                {
+                    break;
+                }
+                remaining = remaining.Slice(separator + 1);
             }
             throw new WebhookVerificationException("No matching signature found");
         }
@@ -89,13 +120,49 @@ namespace StandardWebhooks
 
         public string Sign(string msgId, DateTimeOffset timestamp, string payload)
         {
-            var toSign = $"{msgId}.{timestamp.ToUnixTimeSeconds().ToString()}.{payload}";
-            var toSignBytes = SafeUTF8Encoding.GetBytes(toSign);
+            return Sign(msgId.AsSpan(), timestamp, payload.AsSpan());
+        }
+
+        /// <summary>
+        /// Signs a webhook, returning the value for the <c>webhook-signature</c> header. The payload isn't copied,
+        /// and this allocates a small, fixed amount regardless of the payload size.
+        /// </summary>
+        /// <param name="msgId">The webhook's message ID.</param>
+        /// <param name="timestamp">The webhook's timestamp.</param>
+        /// <param name="payload">The webhook's payload.</param>
+        /// <exception cref="EncoderFallbackException">The message ID or the payload contains invalid surrogates.</exception>
+        public string Sign(ReadOnlySpan<char> msgId, DateTimeOffset timestamp, ReadOnlySpan<char> payload)
+        {
             using (var hmac = new HMACSHA256(this.key))
             {
-                var hash = hmac.ComputeHash(toSignBytes);
-                var signature = Convert.ToBase64String(hash);
-                return $"v1,{signature}";
+                // Hash "{msgId}.{timestamp}.{payload}" a chunk at a time, so the payload is never copied in full. The
+                // strict encoder throws on invalid surrogates, and carries a surrogate pair that's split between
+                // chunks over to the next one.
+                var encoder = SafeUTF8Encoding.GetEncoder();
+                var chars = new char[256];
+                var bytes = new byte[SafeUTF8Encoding.GetMaxByteCount(chars.Length)];
+
+                // Encoding each part separately is equivalent to encoding the joined string, since a surrogate pair
+                // can't straddle a '.'.
+                void Append(ReadOnlySpan<char> text)
+                {
+                    while (!text.IsEmpty)
+                    {
+                        var length = Math.Min(text.Length, chars.Length);
+                        text.Slice(0, length).CopyTo(chars);
+                        text = text.Slice(length);
+                        var byteCount = encoder.GetBytes(chars, 0, length, bytes, 0, flush: text.IsEmpty);
+                        hmac.TransformBlock(bytes, 0, byteCount, null, 0);
+                    }
+                }
+
+                Append(msgId);
+                Append(".".AsSpan());
+                Append(timestamp.ToUnixTimeSeconds().ToString().AsSpan());
+                Append(".".AsSpan());
+                Append(payload);
+                hmac.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+                return $"v1,{Convert.ToBase64String(hmac.Hash)}";
             }
         }
 
