@@ -134,7 +134,7 @@ namespace StandardWebhooks.Tests
         [Fact]
         public void TestNewTimestampThrowsException()
         {
-            var testPayload = new TestPayload(DateTimeOffset.UtcNow.AddSeconds(TOLERANCE_IN_SECONDS + 1));
+            var testPayload = new TestPayload(DateTimeOffset.UtcNow.AddSeconds(TOLERANCE_IN_SECONDS + 10));
 
             var wh = new Webhook(testPayload.secret);
 

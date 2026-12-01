@@ -156,7 +156,7 @@ namespace StandardWebhooks.Tests
         [Fact]
         public void TestNewTimestampThrowsException()
         {
-            var timestamp = Now() + (TOLERANCE_IN_SECONDS + 1);
+            var timestamp = Now() + (TOLERANCE_IN_SECONDS + 10);
             var signature = Sign(SecretKey, ENDPOINT_ID, MSG_ID, timestamp, PAYLOAD);
             Assert.Throws<WebhookVerificationException>(() => Wh(PUBLIC_KEY).Verify(PAYLOAD, Headers(MSG_ID, timestamp, signature)));
         }

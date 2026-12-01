@@ -28,3 +28,13 @@ jobs:
         run: |
           dotnet build --configuration Release StandardWebhooks --no-restore
         working-directory: libraries/csharp
+
+      - name: Format
+        run: |
+          dotnet format --verify-no-changes --no-restore
+        working-directory: libraries/csharp
+
+      - name: Test
+        run: |
+          dotnet test
+        working-directory: libraries/csharp
