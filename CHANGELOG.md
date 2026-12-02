@@ -3,6 +3,15 @@
 All notable changes to the Standard Webhooks specification and libraries are
 documented here.
 
+## 1.4.1
+
+### JavaScript
+
+- Fix esbuild ESM bundles for Node crashing at load with `Dynamic require of
+  "crypto" is not supported`. `@stablelib/ed25519` is now loaded on first use
+  of asymmetric signatures, rather than when the package loads. Asymmetric
+  signatures still don't work in such bundles. (#398)
+
 ## 1.4.0
 
 ### Specification
