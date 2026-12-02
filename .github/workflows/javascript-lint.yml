@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "libraries/javascript/**"
+      - "spec/test-vectors/**"
       - ".github/workflows/javascript-lint.yml"
 
 jobs:
