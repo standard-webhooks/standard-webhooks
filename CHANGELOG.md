@@ -3,6 +3,76 @@
 All notable changes to the Standard Webhooks specification and libraries are
 documented here.
 
+## 1.4.0
+
+### Specification
+
+- New asymmetric signature scheme, `v2a`, replacing `v1a` (now deprecated).
+  (#372)
+  - The signature is pure ed25519 over the SHA-256 hash of the signed
+    content, instead of over the full content. This lets the private key be
+    held in a KMS or an HSM, most of which limit the size of the message they
+    sign (e.g. AWS KMS caps it at 4096 bytes).
+  - The signed content now includes a producer-assigned endpoint ID:
+    `endpoint_id.msg_id.timestamp.payload`. Key pairs can therefore be shared
+    across endpoints without a webhook sent to one endpoint being replayable
+    to another. Using one key pair per environment is recommended.
+- [Webhook endpoint verification](spec/extensions/endpoint-verification.md):
+  for asymmetric keys, the endpoint key is now the public key followed by `.`
+  and the endpoint ID, and the response is prefixed with `v2a` instead of
+  `v1a`. (#372)
+
+### All libraries
+
+- Added support for asymmetric (`v2a`) signatures. (#372)
+  - `WebhookAsymmetric` (`StandardWebhooks.Asymmetric` in Elixir) is created
+    with the endpoint ID and a list of trusted public keys (`whpk_...`).
+    `verify` accepts a webhook signed by any of the keys, so consumers rotate
+    keys by adding the new one to the list.
+  - It also responds to endpoint verification (using the first key), and
+    verifies the response for producers (accepting any of the keys).
+  - Producers that hold the private key in a KMS or an HSM can build the hash
+    to sign and format the resulting signature and public key with the
+    helpers on `WebhookAsymmetric`. Producers that hold the private key
+    themselves (`whsk_...`) can use `WebhookAsymmetricSigner`
+    (`StandardWebhooks.AsymmetricSigner` in Elixir).
+  - See each library's README for usage.
+
+### C#
+
+- Added span overloads, `Verify(ReadOnlySpan<char>, Func<string?, string?>)`
+  and `Sign(ReadOnlySpan<char>, DateTimeOffset, ReadOnlySpan<char>)`, which
+  don't copy the payload. The headers provider is called with each header
+  name, so e.g. `headers.Get` can be passed. `Verify` and `Sign` now use a
+  small, fixed amount of memory regardless of the payload size, including
+  through the existing `string` overloads, which forward to the new ones. (#393)
+- New dependencies: `BouncyCastle.Cryptography` (for asymmetric signatures,
+  #372) and `System.Memory` (for the span types, #393).
+
+### Java
+
+- New dependency: `bcprov-jdk18on`, for asymmetric signatures. (#372)
+
+### JavaScript
+
+- New dependency: `@stablelib/ed25519`, for asymmetric signatures. (#372)
+
+### PHP
+
+- Now requires the `sodium` extension (`ext-sodium`), for asymmetric
+  signatures. It's bundled with PHP since 7.2, but some distributions package
+  it separately. (#372)
+
+### Python
+
+- Asymmetric signatures require the `cryptography` package, available as the
+  optional `asymmetric` extra: `pip install 'standardwebhooks[asymmetric]'`.
+  The library still has no required dependencies. (#372)
+
+### Rust
+
+- New dependency: `ed25519-dalek`, for asymmetric signatures. (#372)
+
 ## 1.3.0
 
 Starting with this release, all libraries share one version number and are
