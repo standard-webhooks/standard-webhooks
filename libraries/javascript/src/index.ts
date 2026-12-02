@@ -1,9 +1,12 @@
 import * as base64 from "@stablelib/base64";
-import * as ed25519 from "@stablelib/ed25519";
+import type * as Ed25519 from "@stablelib/ed25519";
 import * as sha256 from "fast-sha256";
 import { timingSafeEqual } from "./timing_safe_equal";
 
 const WEBHOOK_TOLERANCE_IN_SECONDS = 5 * 60; // 5 minutes
+const ED25519_PUBLIC_KEY_LENGTH = 32;
+const ED25519_SEED_LENGTH = 32;
+const ED25519_SIGNATURE_LENGTH = 64;
 // DER prefix of an ed25519 SubjectPublicKeyInfo, followed by the raw 32 byte key
 const ED25519_SPKI_PREFIX = Uint8Array.of(
   0x30,
@@ -19,6 +22,21 @@ const ED25519_SPKI_PREFIX = Uint8Array.of(
   0x21,
   0x00
 );
+
+let ed25519Module: typeof Ed25519 | undefined;
+
+/** Load `@stablelib/ed25519` on first use, rather than when this module loads.
+ *
+ * It loads `@stablelib/random`, which calls `require("crypto")` while loading. That crashes
+ * bundles that can't require Node built-ins, such as esbuild's ESM output for Node. Loading it
+ * lazily keeps it out of the way of anyone not verifying or signing asymmetric signatures.
+ */
+function ed25519(): typeof Ed25519 {
+  if (ed25519Module === undefined) {
+    ed25519Module = require("@stablelib/ed25519") as typeof Ed25519;
+  }
+  return ed25519Module;
+}
 
 class ExtendableError extends Error {
   constructor(message: any) {
@@ -283,9 +301,9 @@ export class WebhookAsymmetric {
         throw new Error(`Public key must start with "${WebhookAsymmetric.prefix}".`);
       }
       const key = base64.decode(publicKey.substring(WebhookAsymmetric.prefix.length));
-      if (key.length !== ed25519.PUBLIC_KEY_LENGTH) {
+      if (key.length !== ED25519_PUBLIC_KEY_LENGTH) {
         throw new Error(
-          `Public key must be ${ed25519.PUBLIC_KEY_LENGTH} bytes, got ${key.length}.`
+          `Public key must be ${ED25519_PUBLIC_KEY_LENGTH} bytes, got ${key.length}.`
         );
       }
       return key;
@@ -322,9 +340,9 @@ export class WebhookAsymmetric {
   public static formatSignature(signature: Uint8Array): string {
     if (
       !(ArrayBuffer.isView(signature) && signature.BYTES_PER_ELEMENT === 1) ||
-      signature.byteLength !== ed25519.SIGNATURE_LENGTH
+      signature.byteLength !== ED25519_SIGNATURE_LENGTH
     ) {
-      throw new Error(`Signature must be ${ed25519.SIGNATURE_LENGTH} bytes.`);
+      throw new Error(`Signature must be ${ED25519_SIGNATURE_LENGTH} bytes.`);
     }
     return `v2a,${base64.encode(signature)}`;
   }
@@ -343,14 +361,14 @@ export class WebhookAsymmetric {
       publicKey.byteOffset,
       publicKey.byteLength
     );
-    if (raw.byteLength === ED25519_SPKI_PREFIX.length + ed25519.PUBLIC_KEY_LENGTH) {
+    if (raw.byteLength === ED25519_SPKI_PREFIX.length + ED25519_PUBLIC_KEY_LENGTH) {
       if (!ED25519_SPKI_PREFIX.every((b, i) => raw[i] === b)) {
         throw new Error("Public key is not an ed25519 SubjectPublicKeyInfo.");
       }
       raw = raw.subarray(ED25519_SPKI_PREFIX.length);
     }
-    if (raw.byteLength !== ed25519.PUBLIC_KEY_LENGTH) {
-      throw new Error(`Public key must be ${ed25519.PUBLIC_KEY_LENGTH} bytes.`);
+    if (raw.byteLength !== ED25519_PUBLIC_KEY_LENGTH) {
+      throw new Error(`Public key must be ${ED25519_PUBLIC_KEY_LENGTH} bytes.`);
     }
     return `whpk_${base64.encode(raw)}`;
   }
@@ -391,11 +409,11 @@ export class WebhookAsymmetric {
       } catch {
         return false;
       }
-      if (signature.length !== ed25519.SIGNATURE_LENGTH) {
+      if (signature.length !== ED25519_SIGNATURE_LENGTH) {
         return false;
       }
       return this.publicKeys.some((publicKey) =>
-        ed25519.verify(publicKey, digest, signature)
+        ed25519().verify(publicKey, digest, signature)
       );
     });
     if (!found) {
@@ -473,12 +491,12 @@ export class WebhookAsymmetricSigner {
     const seed = base64.decode(
       secretKey.substring(WebhookAsymmetricSigner.prefix.length)
     );
-    if (seed.length !== ed25519.SEED_LENGTH) {
+    if (seed.length !== ED25519_SEED_LENGTH) {
       throw new Error(
-        `Secret key must be ${ed25519.SEED_LENGTH} bytes, got ${seed.length}.`
+        `Secret key must be ${ED25519_SEED_LENGTH} bytes, got ${seed.length}.`
       );
     }
-    const keyPair = ed25519.generateKeyPairFromSeed(seed);
+    const keyPair = ed25519().generateKeyPairFromSeed(seed);
     this.secretKey = keyPair.secretKey;
     this.publicKeyBytes = keyPair.publicKey;
   }
@@ -502,7 +520,7 @@ export class WebhookAsymmetricSigner {
       timestamp,
       payload
     );
-    return WebhookAsymmetric.formatSignature(ed25519.sign(this.secretKey, digest));
+    return WebhookAsymmetric.formatSignature(ed25519().sign(this.secretKey, digest));
   }
 
   /** The public key (`whpk_...`) matching the secret key, to share with consumers. */
