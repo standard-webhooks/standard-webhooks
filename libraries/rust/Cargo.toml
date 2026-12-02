@@ -1,6 +1,6 @@
 [package]
 name = "standardwebhooks"
-version = "1.4.0"
+version = "1.4.1"
 authors = ["Standard Webhooks"]
 edition = "2021"
 description="Rust library for creating and verifying webhook signatures."

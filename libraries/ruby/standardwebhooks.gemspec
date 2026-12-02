@@ -2,7 +2,7 @@
 
 Gem::Specification.new do |spec|
   spec.name = "standardwebhooks"
-  spec.version = "1.4.0"
+  spec.version = "1.4.1"
   spec.authors = ["Standard Webhooks"]
   spec.license = "MIT"
   spec.summary = "Library for creating and verifying webhook signatures for the Standard Webhook spec."
