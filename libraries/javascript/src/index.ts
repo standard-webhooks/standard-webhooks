@@ -1,7 +1,8 @@
-import * as base64 from "@stablelib/base64";
-import type * as Ed25519 from "@stablelib/ed25519";
-import * as sha256 from "fast-sha256";
-import { timingSafeEqual } from "./timing_safe_equal";
+import { ed25519 } from "@noble/curves/ed25519.js";
+import { hmac } from "@noble/hashes/hmac.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { base64 } from "@scure/base";
+import { timingSafeEqual } from "./timing_safe_equal.js";
 
 const WEBHOOK_TOLERANCE_IN_SECONDS = 5 * 60; // 5 minutes
 const ED25519_PUBLIC_KEY_LENGTH = 32;
@@ -22,21 +23,6 @@ const ED25519_SPKI_PREFIX = Uint8Array.of(
   0x21,
   0x00
 );
-
-let ed25519Module: typeof Ed25519 | undefined;
-
-/** Load `@stablelib/ed25519` on first use, rather than when this module loads.
- *
- * It loads `@stablelib/random`, which calls `require("crypto")` while loading. That crashes
- * bundles that can't require Node built-ins, such as esbuild's ESM output for Node. Loading it
- * lazily keeps it out of the way of anyone not verifying or signing asymmetric signatures.
- */
-function ed25519(): typeof Ed25519 {
-  if (ed25519Module === undefined) {
-    ed25519Module = require("@stablelib/ed25519") as typeof Ed25519;
-  }
-  return ed25519Module;
-}
 
 class ExtendableError extends Error {
   constructor(message: any) {
@@ -163,9 +149,9 @@ function challengeResponse(
   identifier: string
 ): string {
   const encoder = new TextEncoder();
-  const verificationKey = sha256.hmac(endpointKey, encoder.encode("wev-v1"));
+  const verificationKey = hmac(sha256, endpointKey, encoder.encode("wev-v1"));
   const signature = base64.encode(
-    sha256.hmac(verificationKey, encoder.encode(challenge))
+    hmac(sha256, verificationKey, encoder.encode(challenge))
   );
   return `${identifier},${signature}`;
 }
@@ -238,7 +224,7 @@ export class Webhook {
     const timestampNumber = Math.floor(timestamp.getTime() / 1000);
     const prefix = new TextEncoder().encode(`${msgId}.${timestampNumber}.`);
     const toSign = concatBytes(prefix, bytes);
-    const expectedSignature = base64.encode(sha256.hmac(this.key, toSign));
+    const expectedSignature = base64.encode(hmac(sha256, this.key, toSign));
     return `v1,${expectedSignature}`;
   }
 
@@ -331,7 +317,7 @@ export class WebhookAsymmetric {
     const bytes = payloadBytes(payload);
     const timestampNumber = Math.floor(timestamp.getTime() / 1000);
     const prefix = new TextEncoder().encode(`${endpointId}.${msgId}.${timestampNumber}.`);
-    return sha256.hash(concatBytes(prefix, bytes));
+    return sha256(concatBytes(prefix, bytes));
   }
 
   /** Format a raw 64 byte ed25519 signature for the `webhook-signature` header
@@ -413,7 +399,9 @@ export class WebhookAsymmetric {
         return false;
       }
       return this.publicKeys.some((publicKey) =>
-        ed25519().verify(publicKey, digest, signature)
+        // Strict RFC 8032 verification (as in the other libraries), rather than noble's
+        // default ZIP 215 rules.
+        ed25519.verify(signature, digest, publicKey, { zip215: false })
       );
     });
     if (!found) {
@@ -474,7 +462,7 @@ export class WebhookAsymmetric {
  */
 export class WebhookAsymmetricSigner {
   private static prefix = "whsk_";
-  private readonly secretKey: Uint8Array;
+  private readonly seed: Uint8Array;
   private readonly publicKeyBytes: Uint8Array;
 
   /**
@@ -496,9 +484,8 @@ export class WebhookAsymmetricSigner {
         `Secret key must be ${ED25519_SEED_LENGTH} bytes, got ${seed.length}.`
       );
     }
-    const keyPair = ed25519().generateKeyPairFromSeed(seed);
-    this.secretKey = keyPair.secretKey;
-    this.publicKeyBytes = keyPair.publicKey;
+    this.seed = seed;
+    this.publicKeyBytes = ed25519.getPublicKey(seed);
   }
 
   /** Sign `payload` sent to the given endpoint, with the given message id and timestamp.
@@ -520,7 +507,7 @@ export class WebhookAsymmetricSigner {
       timestamp,
       payload
     );
-    return WebhookAsymmetric.formatSignature(ed25519().sign(this.secretKey, digest));
+    return WebhookAsymmetric.formatSignature(ed25519.sign(digest, this.seed));
   }
 
   /** The public key (`whpk_...`) matching the secret key, to share with consumers. */

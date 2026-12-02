@@ -1,17 +1,72 @@
 import * as assert from "node:assert/strict";
+import * as crypto from "node:crypto";
 import { test } from "node:test";
 import * as vm from "node:vm";
-import * as base64 from "@stablelib/base64";
-import * as ed25519 from "@stablelib/ed25519";
-import * as utf8 from "@stablelib/utf8";
-import * as sha256 from "fast-sha256";
 
 import {
   Webhook,
   WebhookAsymmetric,
   WebhookAsymmetricSigner,
   WebhookVerificationError,
-} from "./index";
+} from "./index.js";
+
+// Reference implementations, using Node's crypto rather than the library's dependencies, so
+// the tests check the library against an independent implementation.
+const base64 = {
+  encode: (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64"),
+  decode: (str: string): Uint8Array => new Uint8Array(Buffer.from(str, "base64")),
+};
+const utf8 = {
+  encode: (str: string): Uint8Array => new TextEncoder().encode(str),
+};
+const sha256 = {
+  hash: (data: Uint8Array): Uint8Array =>
+    new Uint8Array(crypto.createHash("sha256").update(data).digest()),
+  hmac: (key: Uint8Array, data: Uint8Array): Uint8Array =>
+    new Uint8Array(crypto.createHmac("sha256", key).update(data).digest()),
+};
+// DER prefixes of an ed25519 PKCS #8 private key and SubjectPublicKeyInfo
+const ED25519_PKCS8_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
+const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
+const ed25519 = {
+  generateKeyPairFromSeed: (seed: Uint8Array) => {
+    const privateKey = crypto.createPrivateKey({
+      key: Buffer.concat([ED25519_PKCS8_PREFIX, seed]),
+      format: "der",
+      type: "pkcs8",
+    });
+    const spki = crypto
+      .createPublicKey(privateKey)
+      .export({ format: "der", type: "spki" });
+    return {
+      secretKey: seed,
+      publicKey: new Uint8Array(spki.subarray(ED25519_SPKI_PREFIX.length)),
+    };
+  },
+  sign: (seed: Uint8Array, message: Uint8Array): Uint8Array =>
+    new Uint8Array(
+      crypto.sign(
+        null,
+        message,
+        crypto.createPrivateKey({
+          key: Buffer.concat([ED25519_PKCS8_PREFIX, seed]),
+          format: "der",
+          type: "pkcs8",
+        })
+      )
+    ),
+  verify: (publicKey: Uint8Array, message: Uint8Array, signature: Uint8Array): boolean =>
+    crypto.verify(
+      null,
+      message,
+      crypto.createPublicKey({
+        key: Buffer.concat([ED25519_SPKI_PREFIX, publicKey]),
+        format: "der",
+        type: "spki",
+      }),
+      signature
+    ),
+};
 
 const defaultMsgID = "msg_p5jXN8AQM9LWM0D4loKWxJek";
 const defaultPayload = `{"test": 2432232314}`;
@@ -866,4 +921,34 @@ test("asymmetric verify challenge response rejects wrong responses", () => {
       asymChallengeResponse
     );
   }, WebhookVerificationError);
+});
+
+test("asymmetric verify rejects a malleated signature (S + L)", () => {
+  const wh = new WebhookAsymmetric(asymEndpointId, [asymPublicKey]);
+  const headers = asymHeaders();
+  const signature = base64.decode(headers["webhook-signature"].slice("v2a,".length));
+
+  // S is the little-endian second half of the signature. S + L verifies under lax rules,
+  // but RFC 8032 requires S < L.
+  const L = (1n << 252n) + 27742317777372353535851937790883648493n;
+  let s = 0n;
+  for (let i = 31; i >= 0; i--) {
+    s = (s << 8n) | BigInt(signature[32 + i]);
+  }
+  s += L;
+  const malleated = signature.slice();
+  for (let i = 0; i < 32; i++) {
+    malleated[32 + i] = Number(s & 0xffn);
+    s >>= 8n;
+  }
+
+  wh.verify(asymPayload, headers);
+  assert.throws(
+    () =>
+      wh.verify(asymPayload, {
+        ...headers,
+        "webhook-signature": `v2a,${base64.encode(malleated)}`,
+      }),
+    WebhookVerificationError
+  );
 });

@@ -3,6 +3,20 @@
 All notable changes to the Standard Webhooks specification and libraries are
 documented here.
 
+## Unreleased
+
+### JavaScript
+
+- The package is now ESM-only, and requires Node.js 20.19 or later. CommonJS
+  code on those versions can still `require()` it. Tools with their own
+  module loader that can't load ESM need to be configured for it.
+- Asymmetric signatures now work in esbuild ESM bundles for Node. (#398)
+- The `@stablelib/*` and `fast-sha256` dependencies are replaced by
+  `@noble/curves`, `@noble/hashes` and `@scure/base`.
+- Asymmetric signatures are verified strictly per RFC 8032, like the other
+  libraries: signatures with a non-canonical `S` (not below the group order)
+  are rejected.
+
 ## 1.4.1
 
 ### JavaScript

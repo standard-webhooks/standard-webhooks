@@ -1,5 +1,7 @@
 Typescript/Javascript library for Standard Webhooks 
 
+The package is ESM. It needs Node.js 20.19 or later, which can also load it with `require()`.
+
 # Example
 
 Verifying a webhook payload:
@@ -79,7 +81,7 @@ wh.verifyEndpointVerificationResponse(challenge, response_headers["webhook-chall
 
 ## Requirements
 
- - node
+ - node (20.19 or later)
  - npm
 
 ## Building the library

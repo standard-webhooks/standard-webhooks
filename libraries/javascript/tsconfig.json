@@ -2,9 +2,9 @@
   "compilerOptions": {
     "strict": true,
     /* Basic Options */
-    "target": "es6",
-    "module": "commonjs",
-    "moduleResolution": "bundler",
+    "target": "es2022",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
     "types": ["node"],
     "declaration": true,
     "allowJs": true,
@@ -20,12 +20,12 @@
     "rootDir": "./src",
     "outDir": "./dist",
     "noLib": false,
-    "lib": ["es6", "dom"]
+    "lib": ["es2022", "dom"]
   },
   "exclude": [
     "dist",
     "node_modules",
     "eslint.config.mjs",
   ],
-  "filesGlob": ["./src/**/*.ts"]
+  "include": ["src"]
 }
