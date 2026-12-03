@@ -1,0 +1,11 @@
+{
+  "description": "Browser (Chromium), bundled with vite build",
+  "node": false,
+  "requires": ["node"],
+  "packageManager": "npm",
+  "steps": [
+    ["npx", "playwright-core", "install", "chromium", "--only-shell"],
+    ["npx", "vite", "build"],
+    ["node", "shared/browser.mjs", "dist"]
+  ]
+}

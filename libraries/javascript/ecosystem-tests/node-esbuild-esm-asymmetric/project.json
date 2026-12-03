@@ -1,0 +1,11 @@
+{
+  "description": "esbuild ESM bundle for Node.js, asymmetric signatures",
+  "knownFailure": "@stablelib/ed25519 loads @stablelib/random, which calls require(\"crypto\"), and esbuild's ESM output replaces require with a shim that throws. Needs an ESM build of the library (#398)",
+  "node": true,
+  "requires": ["node"],
+  "packageManager": "npm",
+  "steps": [
+    ["npx", "esbuild", "index.js", "--bundle", "--platform=node", "--format=esm", "--outfile=dist/index.mjs"],
+    ["node", "dist/index.mjs"]
+  ]
+}

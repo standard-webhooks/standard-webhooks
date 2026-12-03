@@ -1,0 +1,1 @@
+{"name":"ecosystem-tests-cloudflare-worker","private":true,"type":"module","devDependencies":{"@cloudflare/vitest-plugin":"1.10.2","@cloudflare/workers-types":"5.20261201.1","typescript":"7.0.2","vitest":"5.1.2","wrangler":"4.170.0"}}

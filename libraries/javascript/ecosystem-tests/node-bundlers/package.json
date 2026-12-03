@@ -1,0 +1,12 @@
+{
+  "name": "ecosystem-tests-node-bundlers",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2",
+    "webpack": "5.113.0",
+    "webpack-cli": "7.3.1"
+  }
+}

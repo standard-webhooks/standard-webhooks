@@ -1,0 +1,9 @@
+{
+  "name": "ecosystem-tests-node-ts-cjs-node16",
+  "private": true,
+  "type": "commonjs",
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "7.0.2"
+  }
+}

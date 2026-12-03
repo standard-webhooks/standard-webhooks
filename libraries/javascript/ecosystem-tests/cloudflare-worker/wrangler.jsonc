@@ -1,0 +1,7 @@
+{
+  "name": "standardwebhooks-ecosystem-test",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  // No nodejs_compat: the library must work with web APIs alone.
+  "vars": { "WEBHOOK_SECRET": "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw" }
+}
