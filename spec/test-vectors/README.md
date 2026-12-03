@@ -1,6 +1,6 @@
 # Shared reference-library test vectors
 
-These examples address [#10](https://github.com/standard-webhooks/standard-webhooks/issues/10): the reference libraries should verify the same inputs against the same expected results. Python, JavaScript, Rust and Ruby currently load this file as part of their regular test suites. Other implementations can add loaders incrementally.
+These examples address [#10](https://github.com/standard-webhooks/standard-webhooks/issues/10): the reference libraries should verify the same inputs against the same expected results. Python, JavaScript, Rust, Ruby and Go load this file as part of their test suites. Other implementations can add loaders incrementally.
 
 `vectors.json` contains:
 
@@ -26,4 +26,6 @@ The generator uses Python's `hmac` and `hashlib` plus `cryptography` for Ed25519
 
 Each loader reports the failing case ID and requires the expected verification error for rejected cases. A different exception or panic (for example a programming error) must fail the test. Python, JavaScript and Ruby scope their clock replacement to the test; Rust passes the fixture's `now` to `verify_with_timestamp`. Production code is unchanged. Rust reads the fixture at compile time from the repository checkout and uses `serde_json` as a development-only dependency.
 
-Changes in this directory trigger Python, JavaScript, Rust and Ruby CI so a fixture-only change is checked by all four implementations. Ruby CI runs RSpec as well as building the gem. Python CI also checks that the committed JSON matches the generator.
+Go's loader requires Go 1.25 or newer and uses the standard library's `testing/synctest` virtual clock. It exercises the regular `Verify` API, including timestamp tolerance. Because the module retains Go 1.21's timer defaults, the signature test temporarily sets `GODEBUG=asynctimerchan=0`, preserving other settings and restoring the environment afterward. The `go1.25` build constraint excludes the loader on older toolchains; the module's Go 1.21 minimum and production code remain unchanged.
+
+Changes in this directory trigger Python, JavaScript, Rust, Ruby and Go CI so a fixture-only change is checked by all five implementations. Go CI retains its existing minimum-version job and adds a Go 1.25 job for these vectors. Ruby CI runs RSpec as well as building the gem. Python CI also checks that the committed JSON matches the generator.
