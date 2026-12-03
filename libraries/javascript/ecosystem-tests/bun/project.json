@@ -1,0 +1,7 @@
+{
+  "description": "Bun runtime, bun test (installed with npm, resolved from node_modules)",
+  "node": false,
+  "requires": ["bun"],
+  "packageManager": "npm",
+  "steps": [["bun", "test"]]
+}

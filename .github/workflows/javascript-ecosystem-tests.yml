@@ -1,0 +1,53 @@
+name: JavaScript Ecosystem Tests
+
+on:
+  pull_request:
+    paths:
+      - "libraries/javascript/**"
+      - ".github/workflows/javascript-ecosystem-tests.yml"
+
+jobs:
+  ecosystem:
+    name: Ecosystem (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: node 22
+            node-version: "22"
+            only: node
+          - name: node 24
+            node-version: "24"
+            only: node
+          - name: node 26
+            node-version: "26"
+            only: node
+          - name: non-node
+            node-version: "24"
+            only: non-node
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - uses: denoland/setup-deno@v2
+        if: matrix.only == 'non-node'
+        with:
+          deno-version: v2.x
+
+      - uses: oven-sh/setup-bun@v2
+        if: matrix.only == 'non-node'
+
+      - name: Install modules
+        run: npm ci
+        working-directory: libraries/javascript
+
+      - name: Ecosystem tests
+        run: npm run test:ecosystem -- --jobs 3 --only ${{ matrix.only }}
+        working-directory: libraries/javascript

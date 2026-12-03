@@ -1,0 +1,5 @@
+{
+  "name": "ecosystem-tests-node-js-esm",
+  "private": true,
+  "type": "module"
+}

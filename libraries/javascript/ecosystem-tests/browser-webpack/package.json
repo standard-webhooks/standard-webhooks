@@ -1,0 +1,1 @@
+{"name":"ecosystem-tests-browser-webpack","private":true,"type":"module","devDependencies":{"playwright-core":"1.65.2","webpack":"5.113.0","webpack-cli":"7.3.1"}}

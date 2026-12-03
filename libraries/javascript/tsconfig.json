@@ -22,6 +22,7 @@
     "noLib": false,
     "lib": ["es6", "dom"]
   },
+  "include": ["src"],
   "exclude": [
     "dist",
     "node_modules",

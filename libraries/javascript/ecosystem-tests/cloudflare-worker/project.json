@@ -1,0 +1,11 @@
+{
+  "description": "Cloudflare Worker without nodejs_compat: wrangler deploy --dry-run bundle, vitest inside workerd (@cloudflare/vitest-plugin), then tsc of the worker with workers-types only (no @types/node)",
+  "node": false,
+  "requires": ["node"],
+  "packageManager": "npm",
+  "steps": [
+    ["npx", "wrangler", "deploy", "--dry-run", "--outdir", "dist"],
+    ["npx", "vitest", "run"],
+    ["npx", "tsc", "--noEmit"]
+  ]
+}

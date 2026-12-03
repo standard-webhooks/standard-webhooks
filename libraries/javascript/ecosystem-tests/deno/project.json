@@ -1,0 +1,10 @@
+{
+  "description": "Deno 2, the npm-installed tarball resolved from node_modules (nodeModulesDir manual); deno test, then deno check",
+  "node": false,
+  "requires": ["deno"],
+  "packageManager": "npm",
+  "steps": [
+    ["deno", "test", "--no-check", "main_test.ts"],
+    ["deno", "check", "main_test.ts", "shared/type-tests.ts"]
+  ]
+}

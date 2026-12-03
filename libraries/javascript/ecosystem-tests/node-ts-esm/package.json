@@ -1,0 +1,9 @@
+{
+  "name": "ecosystem-tests-node-ts-esm",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "typescript": "7.0.2"
+  }
+}
