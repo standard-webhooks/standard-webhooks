@@ -3,6 +3,39 @@
 All notable changes to the Standard Webhooks specification and libraries are
 documented here.
 
+## Unreleased
+
+### JavaScript
+
+- Replaced `@stablelib/base64`, `@stablelib/ed25519` and `fast-sha256` with
+  current versions of `@noble/hashes`, `@noble/ed25519` and `@scure/base`.
+  They're bundled into the build, so the package no longer has any runtime
+  dependencies.
+  - Why: we were on old major versions of the stablelib packages (the
+    `@stablelib/ed25519` 1.x we used has a security advisory), and
+    `fast-sha256` hasn't had a release since 2020. The noble and scure
+    libraries are independently audited and actively maintained. They're
+    also widely used (`@noble/hashes` gets well over 100M weekly downloads),
+    and they have no dependencies of their own.
+- The package now ships both CommonJS and ESM builds, with an `exports` map.
+- Asymmetric signatures now work in esbuild ESM bundles for Node, which 1.4.1
+  only fixed for symmetric signatures. (#398)
+- Bundlers now leave ed25519 out for apps that only use `Webhook`. A
+  `Webhook`-only esbuild bundle went from 13.7 kB to 5.5 kB gzipped.
+- Asymmetric signatures are now verified with strict RFC 8032 rules:
+  signatures and public keys must be canonically encoded, and small-order
+  public keys are rejected. This fixes the signature malleability in
+  `@stablelib/ed25519` 1.x (GHSA-x3ff-w252-2g7j). Signatures from any
+  standard ed25519 signer (e.g. a KMS, OpenSSL, Go or libsodium) verify as
+  before.
+- base64 decoding is now strict: encodings with non-zero padding bits or stray
+  trailing characters are rejected.
+- Surrounding whitespace is now trimmed from secrets and keys (`whsec_...`,
+  `whpk_...`, `whsk_...`), e.g. a trailing newline when they're read from a
+  file.
+- The build now targets ES2022 (Node 16.11+ and current browsers) instead of
+  ES6.
+
 ## 1.4.1
 
 ### JavaScript

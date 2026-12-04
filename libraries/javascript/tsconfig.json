@@ -2,7 +2,7 @@
   "compilerOptions": {
     "strict": true,
     /* Basic Options */
-    "target": "es6",
+    "target": "es2022",
     "module": "commonjs",
     "moduleResolution": "bundler",
     "types": ["node"],
@@ -18,15 +18,15 @@
     "removeComments": true,
     "sourceMap": true,
     "rootDir": "./src",
-    "outDir": "./dist",
+    "outDir": "./build",
     "noLib": false,
-    "lib": ["es6", "dom"]
+    "lib": ["es2022", "dom"]
   },
   "include": ["src"],
   "exclude": [
     "dist",
+    "build",
     "node_modules",
     "eslint.config.mjs",
-  ],
-  "filesGlob": ["./src/**/*.ts"]
+  ]
 }
