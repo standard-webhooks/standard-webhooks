@@ -1,0 +1,421 @@
+{
+  "schema_version": 1,
+  "now": 1700000000,
+  "cases": [
+    {
+      "id": "v1/valid",
+      "scheme": "v1",
+      "verifier": {
+        "secret": "whsec_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+      },
+      "body": "{\"type\":\"contact.created\",\"data\":{\"id\":\"example\"}}",
+      "headers": {
+        "webhook-id": "msg_1",
+        "webhook-timestamp": "1700000000",
+        "webhook-signature": "v1,gYMov0pmI+wM4LB0pJpj4xOzSZBgwxkfNxLjA+1B+rg="
+      },
+      "expect": "accept"
+    },
+    {
+      "id": "v1/second-of-two-signatures",
+      "scheme": "v1",
+      "verifier": {
+        "secret": "whsec_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+      },
+      "body": "{\"type\":\"contact.created\",\"data\":{\"id\":\"example\"}}",
+      "headers": {
+        "webhook-id": "msg_1",
+        "webhook-timestamp": "1700000000",
+        "webhook-signature": "v1,m8S5aKgoGtvfunDH5W7o6n1DKtgc4td/g10KXVymbwY= v1,gYMov0pmI+wM4LB0pJpj4xOzSZBgwxkfNxLjA+1B+rg="
+      },
+      "expect": "accept"
+    },
+    {
+      "id": "v1/next-to-a-v2a-signature",
+      "scheme": "v1",
+      "verifier": {
+        "secret": "whsec_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+      },
+      "body": "{\"type\":\"contact.created\",\"data\":{\"id\":\"example\"}}",
+      "headers": {
+        "webhook-id": "msg_1",
+        "webhook-timestamp": "1700000000",
+        "webhook-signature": "v2a,Vijh7misH+uStaHtwvQbmXfdmZKZ2hYpjdcZ7KarYxAUSA8m9TxlNSAzvDl/S3dDERL8nin37DOXV5HBsLxBDA== v1,gYMov0pmI+wM4LB0pJpj4xOzSZBgwxkfNxLjA+1B+rg="
+      },
+      "expect": "accept"
+    },
+    {
+      "id": "v1/other-secret",
+      "scheme": "v1",
+      "verifier": {
+        "secret": "whsec_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+      },
+      "body": "{\"type\":\"contact.created\",\"data\":{\"id\":\"example\"}}",
+      "headers": {
+        "webhook-id": "msg_1",
+        "webhook-timestamp": "1700000000",
+        "webhook-signature": "v1,m8S5aKgoGtvfunDH5W7o6n1DKtgc4td/g10KXVymbwY="
+      },
+      "expect": "reject"
+    },
+    {
+      "id": "v1/tampered-body",
+      "scheme": "v1",
+      "verifier": {
+        "secret": "whsec_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+      },
+      "body": "{\"type\":\"contact.created\",\"data\":{\"id\":\"changed\"}}",
+      "headers": {
+        "webhook-id": "msg_1",
+        "webhook-timestamp": "1700000000",
+        "webhook-signature": "v1,gYMov0pmI+wM4LB0pJpj4xOzSZBgwxkfNxLjA+1B+rg="
+      },
+      "expect": "reject"
+    },
+    {
+      "id": "v1/other-message-id",
+      "scheme": "v1",
+      "verifier": {
+        "secret": "whsec_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+      },
+      "body": "{\"type\":\"contact.created\",\"data\":{\"id\":\"example\"}}",
+      "headers": {
+        "webhook-id": "msg_2",
+        "webhook-timestamp": "1700000000",
+        "webhook-signature": "v1,gYMov0pmI+wM4LB0pJpj4xOzSZBgwxkfNxLjA+1B+rg="
+      },
+      "expect": "reject"
+    },
+    {
+      "id": "v1/four-minutes-old",
+      "scheme": "v1",
+      "verifier": {
+        "secret": "whsec_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+      },
+      "body": "{\"type\":\"contact.created\",\"data\":{\"id\":\"example\"}}",
+      "headers": {
+        "webhook-id": "msg_1",
+        "webhook-timestamp": "1699999760",
+        "webhook-signature": "v1,5OCpnHgMCIxKGb/7OfXgbTHeE7mffRfIOLTvEZO17NM="
+      },
+      "expect": "accept"
+    },
+    {
+      "id": "v1/six-minutes-old",
+      "scheme": "v1",
+      "verifier": {
+        "secret": "whsec_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+      },
+      "body": "{\"type\":\"contact.created\",\"data\":{\"id\":\"example\"}}",
+      "headers": {
+        "webhook-id": "msg_1",
+        "webhook-timestamp": "1699999640",
+        "webhook-signature": "v1,C7Wl2QFL8Sv3jurrgQedRyj5ZAUiyMFsp2EoRzp/7sg="
+      },
+      "expect": "reject"
+    },
+    {
+      "id": "v1/six-minutes-ahead",
+      "scheme": "v1",
+      "verifier": {
+        "secret": "whsec_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+      },
+      "body": "{\"type\":\"contact.created\",\"data\":{\"id\":\"example\"}}",
+      "headers": {
+        "webhook-id": "msg_1",
+        "webhook-timestamp": "1700000360",
+        "webhook-signature": "v1,VY4WycipTCmKqJ/qoT6Wse1jKiYFNGd9hhoegmljxCU="
+      },
+      "expect": "reject"
+    },
+    {
+      "id": "v1/unknown-version",
+      "scheme": "v1",
+      "verifier": {
+        "secret": "whsec_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+      },
+      "body": "{\"type\":\"contact.created\",\"data\":{\"id\":\"example\"}}",
+      "headers": {
+        "webhook-id": "msg_1",
+        "webhook-timestamp": "1700000000",
+        "webhook-signature": "v3,gYMov0pmI+wM4LB0pJpj4xOzSZBgwxkfNxLjA+1B+rg="
+      },
+      "expect": "reject"
+    },
+    {
+      "id": "v1/no-version-prefix",
+      "scheme": "v1",
+      "verifier": {
+        "secret": "whsec_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+      },
+      "body": "{\"type\":\"contact.created\",\"data\":{\"id\":\"example\"}}",
+      "headers": {
+        "webhook-id": "msg_1",
+        "webhook-timestamp": "1700000000",
+        "webhook-signature": "gYMov0pmI+wM4LB0pJpj4xOzSZBgwxkfNxLjA+1B+rg="
+      },
+      "expect": "reject"
+    },
+    {
+      "id": "v1/missing-webhook-id",
+      "scheme": "v1",
+      "verifier": {
+        "secret": "whsec_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+      },
+      "body": "{\"type\":\"contact.created\",\"data\":{\"id\":\"example\"}}",
+      "headers": {
+        "webhook-timestamp": "1700000000",
+        "webhook-signature": "v1,gYMov0pmI+wM4LB0pJpj4xOzSZBgwxkfNxLjA+1B+rg="
+      },
+      "expect": "reject"
+    },
+    {
+      "id": "v1/missing-webhook-timestamp",
+      "scheme": "v1",
+      "verifier": {
+        "secret": "whsec_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+      },
+      "body": "{\"type\":\"contact.created\",\"data\":{\"id\":\"example\"}}",
+      "headers": {
+        "webhook-id": "msg_1",
+        "webhook-signature": "v1,gYMov0pmI+wM4LB0pJpj4xOzSZBgwxkfNxLjA+1B+rg="
+      },
+      "expect": "reject"
+    },
+    {
+      "id": "v1/missing-webhook-signature",
+      "scheme": "v1",
+      "verifier": {
+        "secret": "whsec_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+      },
+      "body": "{\"type\":\"contact.created\",\"data\":{\"id\":\"example\"}}",
+      "headers": {
+        "webhook-id": "msg_1",
+        "webhook-timestamp": "1700000000"
+      },
+      "expect": "reject"
+    },
+    {
+      "id": "v1/utf8-body",
+      "scheme": "v1",
+      "verifier": {
+        "secret": "whsec_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+      },
+      "body": "{\"name\":\"Één “klant” 👍\"}",
+      "headers": {
+        "webhook-id": "msg_1",
+        "webhook-timestamp": "1700000000",
+        "webhook-signature": "v1,lpWlvBDKSPyF6l9xE1tHgxyonvMp47TL9ShlS7DcJcU="
+      },
+      "expect": "accept"
+    },
+    {
+      "id": "v1/empty-body",
+      "scheme": "v1",
+      "verifier": {
+        "secret": "whsec_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+      },
+      "body": "",
+      "headers": {
+        "webhook-id": "msg_1",
+        "webhook-timestamp": "1700000000",
+        "webhook-signature": "v1,amcCR9+HGJUcbpN0HzliuKzDJkenCx5mV9lf3DlQ0mM="
+      },
+      "expect": "accept"
+    },
+    {
+      "id": "v2a/valid",
+      "scheme": "v2a",
+      "verifier": {
+        "endpoint_id": "ep_conformance",
+        "public_keys": [
+          "whpk_Kay64UG8yvCyLhqU000LxzYeUm0L/hLIl5S8kyKWbdc="
+        ]
+      },
+      "body": "{\"type\":\"contact.created\",\"data\":{\"id\":\"example\"}}",
+      "headers": {
+        "webhook-id": "msg_1",
+        "webhook-timestamp": "1700000000",
+        "webhook-signature": "v2a,Vijh7misH+uStaHtwvQbmXfdmZKZ2hYpjdcZ7KarYxAUSA8m9TxlNSAzvDl/S3dDERL8nin37DOXV5HBsLxBDA=="
+      },
+      "expect": "accept"
+    },
+    {
+      "id": "v2a/other-endpoint",
+      "scheme": "v2a",
+      "verifier": {
+        "endpoint_id": "ep_conformance",
+        "public_keys": [
+          "whpk_Kay64UG8yvCyLhqU000LxzYeUm0L/hLIl5S8kyKWbdc="
+        ]
+      },
+      "body": "{\"type\":\"contact.created\",\"data\":{\"id\":\"example\"}}",
+      "headers": {
+        "webhook-id": "msg_1",
+        "webhook-timestamp": "1700000000",
+        "webhook-signature": "v2a,ouNuPwWcrX+bf8qjpBH91ZIqNxRimlbzSEsWL5ZUu6j+vpN/KOWaFJMeA+fN2IxbgEX+iuutY6j8i584GAsmAg=="
+      },
+      "expect": "reject"
+    },
+    {
+      "id": "v2a/rotated-key",
+      "scheme": "v2a",
+      "verifier": {
+        "endpoint_id": "ep_conformance",
+        "public_keys": [
+          "whpk_Kay64UG8yvCyLhqU000LxzYeUm0L/hLIl5S8kyKWbdc=",
+          "whpk_JUO5L/EJVRFHatyDadtt3JM2ZaEZeN2hQE7hBmypVZ0="
+        ]
+      },
+      "body": "{\"type\":\"contact.created\",\"data\":{\"id\":\"example\"}}",
+      "headers": {
+        "webhook-id": "msg_1",
+        "webhook-timestamp": "1700000000",
+        "webhook-signature": "v2a,NfTZ8ehl/BMClEw6OF7Kmy6x96i/uvFKpEGCLNGnRXQzGDIiNX/rFzE4OoG+2PQhp+RyoPIbgGCCTgSBdNlWDw=="
+      },
+      "expect": "accept"
+    },
+    {
+      "id": "v2a/untrusted-key",
+      "scheme": "v2a",
+      "verifier": {
+        "endpoint_id": "ep_conformance",
+        "public_keys": [
+          "whpk_Kay64UG8yvCyLhqU000LxzYeUm0L/hLIl5S8kyKWbdc="
+        ]
+      },
+      "body": "{\"type\":\"contact.created\",\"data\":{\"id\":\"example\"}}",
+      "headers": {
+        "webhook-id": "msg_1",
+        "webhook-timestamp": "1700000000",
+        "webhook-signature": "v2a,NfTZ8ehl/BMClEw6OF7Kmy6x96i/uvFKpEGCLNGnRXQzGDIiNX/rFzE4OoG+2PQhp+RyoPIbgGCCTgSBdNlWDw=="
+      },
+      "expect": "reject"
+    },
+    {
+      "id": "v2a/next-to-a-v1-signature",
+      "scheme": "v2a",
+      "verifier": {
+        "endpoint_id": "ep_conformance",
+        "public_keys": [
+          "whpk_Kay64UG8yvCyLhqU000LxzYeUm0L/hLIl5S8kyKWbdc="
+        ]
+      },
+      "body": "{\"type\":\"contact.created\",\"data\":{\"id\":\"example\"}}",
+      "headers": {
+        "webhook-id": "msg_1",
+        "webhook-timestamp": "1700000000",
+        "webhook-signature": "v1,gYMov0pmI+wM4LB0pJpj4xOzSZBgwxkfNxLjA+1B+rg= v2a,Vijh7misH+uStaHtwvQbmXfdmZKZ2hYpjdcZ7KarYxAUSA8m9TxlNSAzvDl/S3dDERL8nin37DOXV5HBsLxBDA=="
+      },
+      "expect": "accept"
+    },
+    {
+      "id": "v2a/tampered-body",
+      "scheme": "v2a",
+      "verifier": {
+        "endpoint_id": "ep_conformance",
+        "public_keys": [
+          "whpk_Kay64UG8yvCyLhqU000LxzYeUm0L/hLIl5S8kyKWbdc="
+        ]
+      },
+      "body": "{\"type\":\"contact.created\",\"data\":{\"id\":\"changed\"}}",
+      "headers": {
+        "webhook-id": "msg_1",
+        "webhook-timestamp": "1700000000",
+        "webhook-signature": "v2a,Vijh7misH+uStaHtwvQbmXfdmZKZ2hYpjdcZ7KarYxAUSA8m9TxlNSAzvDl/S3dDERL8nin37DOXV5HBsLxBDA=="
+      },
+      "expect": "reject"
+    },
+    {
+      "id": "v2a/signed-without-endpoint-id",
+      "scheme": "v2a",
+      "verifier": {
+        "endpoint_id": "ep_conformance",
+        "public_keys": [
+          "whpk_Kay64UG8yvCyLhqU000LxzYeUm0L/hLIl5S8kyKWbdc="
+        ]
+      },
+      "body": "{\"type\":\"contact.created\",\"data\":{\"id\":\"example\"}}",
+      "headers": {
+        "webhook-id": "msg_1",
+        "webhook-timestamp": "1700000000",
+        "webhook-signature": "v2a,cTxIzYXxkpBl+eINfGn5WD/gifZOdzJ2w0oZj4dU8vGMtw4G14ntsuRotjQzCuyp8cJMs0q+HMfiFEOyLMUNAw=="
+      },
+      "expect": "reject"
+    },
+    {
+      "id": "v2a/signed-content-not-hash",
+      "scheme": "v2a",
+      "verifier": {
+        "endpoint_id": "ep_conformance",
+        "public_keys": [
+          "whpk_Kay64UG8yvCyLhqU000LxzYeUm0L/hLIl5S8kyKWbdc="
+        ]
+      },
+      "body": "{\"type\":\"contact.created\",\"data\":{\"id\":\"example\"}}",
+      "headers": {
+        "webhook-id": "msg_1",
+        "webhook-timestamp": "1700000000",
+        "webhook-signature": "v2a,96VY6GYz60rLuBSW88+UPSY/wEQIAWsQSVHOd5irNgv/a1b+1y84+0NSX0Q9WBo+1088aC44wfRS+52rDZDhAQ=="
+      },
+      "expect": "reject"
+    },
+    {
+      "id": "v2a/six-minutes-old",
+      "scheme": "v2a",
+      "verifier": {
+        "endpoint_id": "ep_conformance",
+        "public_keys": [
+          "whpk_Kay64UG8yvCyLhqU000LxzYeUm0L/hLIl5S8kyKWbdc="
+        ]
+      },
+      "body": "{\"type\":\"contact.created\",\"data\":{\"id\":\"example\"}}",
+      "headers": {
+        "webhook-id": "msg_1",
+        "webhook-timestamp": "1699999640",
+        "webhook-signature": "v2a,Ott7tO3QtRRVsXc1uLZAvTUcm/tUbYzE5IO2RxST6oCWEQ+qYto2IKLhbUaha1Q0vDOPZtpPDCRmtpMp4LEoAA=="
+      },
+      "expect": "reject"
+    },
+    {
+      "id": "v2a/utf8-body",
+      "scheme": "v2a",
+      "verifier": {
+        "endpoint_id": "ep_conformance",
+        "public_keys": [
+          "whpk_Kay64UG8yvCyLhqU000LxzYeUm0L/hLIl5S8kyKWbdc="
+        ]
+      },
+      "body": "{\"name\":\"Één “klant” 👍\"}",
+      "headers": {
+        "webhook-id": "msg_1",
+        "webhook-timestamp": "1700000000",
+        "webhook-signature": "v2a,mvP2OisPFm/hC0GcPou5g+dHf+uaDCJFd2qiJ5YFsFQQ8V6v9GpNaUYl6C/qdqGvw00FVF6XMA/iDVfphunrAg=="
+      },
+      "expect": "accept"
+    }
+  ],
+  "challenges": [
+    {
+      "id": "wev/v1",
+      "scheme": "v1",
+      "verifier": {
+        "secret": "whsec_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+      },
+      "challenge": "gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaXmJmam5ydnp8=",
+      "response": "v1,7WarWwnAQoU5C9+8XaHTgBz+5vaWAhFC0cpbBd7AVM0="
+    },
+    {
+      "id": "wev/v2a",
+      "scheme": "v2a",
+      "verifier": {
+        "endpoint_id": "ep_conformance",
+        "public_keys": [
+          "whpk_Kay64UG8yvCyLhqU000LxzYeUm0L/hLIl5S8kyKWbdc="
+        ]
+      },
+      "challenge": "gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaXmJmam5ydnp8=",
+      "response": "v2a,8vEugo7u6qlWWEOsprJNQJ7YnXIxY6NRgygv6FV8Aa8="
+    }
+  ]
+}
