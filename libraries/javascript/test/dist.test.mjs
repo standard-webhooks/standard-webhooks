@@ -1,7 +1,7 @@
 // Tests of the built package (dist/), as users load it: the CommonJS and ESM builds, and
 // tree-shaking of ed25519 when bundled. Run `npm run build` first (`npm test` does).
 import * as assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -81,4 +81,12 @@ test("bundles that use WebhookAsymmetric include ed25519", async () => {
     'import { WebhookAsymmetric } from "./index.mjs"; console.log(WebhookAsymmetric);'
   );
   assert.ok(files.includes(ed25519Chunk), files.join(", "));
+});
+
+test("THIRD_PARTY_LICENSES has the license of every bundled package", () => {
+  const licenses = readFileSync(join(dist, "THIRD_PARTY_LICENSES"), "utf8");
+  for (const name of ["@noble/ed25519", "@noble/hashes", "@scure/base"]) {
+    assert.match(licenses, new RegExp(`^${name}@\\S+ \\(MIT\\)$`, "m"), name);
+  }
+  assert.match(licenses, /Permission is hereby granted/);
 });
