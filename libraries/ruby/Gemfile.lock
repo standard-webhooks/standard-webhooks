@@ -1,7 +1,7 @@
 PATH
   remote: .
   specs:
-    standardwebhooks (1.4.1)
+    standardwebhooks (1.4.2)
       base64 (~> 0.3.0)
 
 GEM

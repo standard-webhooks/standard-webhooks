@@ -3,7 +3,11 @@
 All notable changes to the Standard Webhooks specification and libraries are
 documented here.
 
-## Unreleased
+## 1.4.2
+
+A follow-up to 1.4.0 and 1.4.1, finishing the JavaScript library's support
+for asymmetric signatures (#398). JavaScript users should use 1.4.2 instead
+of 1.4.0 or 1.4.1. The other libraries are unchanged apart from the version.
 
 ### JavaScript
 
@@ -18,6 +22,10 @@ documented here.
     also widely used (`@noble/hashes` gets well over 100M weekly downloads),
     and they have no dependencies of their own.
 - The package now ships both CommonJS and ESM builds, with an `exports` map.
+  The public API is unchanged, including the default export for
+  `import standardwebhooks from "standardwebhooks"`. Imports of files inside
+  the package (e.g. `standardwebhooks/dist/index.js`) are no longer allowed:
+  import from `standardwebhooks`.
 - Asymmetric signatures now work in esbuild ESM bundles for Node, which 1.4.1
   only fixed for symmetric signatures. (#398)
 - Bundlers now leave ed25519 out for apps that only use `Webhook`. A
