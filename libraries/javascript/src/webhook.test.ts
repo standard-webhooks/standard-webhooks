@@ -1,10 +1,7 @@
 import * as assert from "node:assert/strict";
+import * as crypto from "node:crypto";
 import { test } from "node:test";
 import * as vm from "node:vm";
-import * as base64 from "@stablelib/base64";
-import * as ed25519 from "@stablelib/ed25519";
-import * as utf8 from "@stablelib/utf8";
-import * as sha256 from "fast-sha256";
 
 import {
   Webhook,
@@ -12,6 +9,61 @@ import {
   WebhookAsymmetricSigner,
   WebhookVerificationError,
 } from "./index";
+
+// Reference implementations for the tests, built on node:crypto (OpenSSL): independent of the
+// libraries the package itself uses.
+const bytes = (buf: Uint8Array): Uint8Array => new Uint8Array(buf);
+const base64 = {
+  encode: (data: Uint8Array): string => Buffer.from(data).toString("base64"),
+  decode: (data: string): Uint8Array => bytes(Buffer.from(data, "base64")),
+};
+const utf8 = {
+  encode: (data: string): Uint8Array => new TextEncoder().encode(data),
+};
+const sha256 = {
+  hash: (data: Uint8Array): Uint8Array =>
+    bytes(crypto.createHash("sha256").update(data).digest()),
+  hmac: (key: Uint8Array, data: Uint8Array): Uint8Array =>
+    bytes(crypto.createHmac("sha256", key).update(data).digest()),
+};
+// DER prefixes of an ed25519 PKCS#8 private key and SubjectPublicKeyInfo, followed by the
+// raw 32 byte seed or public key
+const ED25519_PKCS8_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
+const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
+const ed25519 = {
+  /** The key pair for a 32 byte seed. The secret key is the seed followed by the public key. */
+  generateKeyPairFromSeed(seed: Uint8Array): {
+    publicKey: Uint8Array;
+    secretKey: Uint8Array;
+  } {
+    const privateKey = crypto.createPrivateKey({
+      key: Buffer.concat([ED25519_PKCS8_PREFIX, seed]),
+      format: "der",
+      type: "pkcs8",
+    });
+    const spki = crypto
+      .createPublicKey(privateKey)
+      .export({ format: "der", type: "spki" });
+    const publicKey = bytes(spki.subarray(ED25519_SPKI_PREFIX.length));
+    return { publicKey, secretKey: bytes(Buffer.concat([seed, publicKey])) };
+  },
+  sign(secretKey: Uint8Array, message: Uint8Array): Uint8Array {
+    const privateKey = crypto.createPrivateKey({
+      key: Buffer.concat([ED25519_PKCS8_PREFIX, secretKey.subarray(0, 32)]),
+      format: "der",
+      type: "pkcs8",
+    });
+    return bytes(crypto.sign(null, message, privateKey));
+  },
+  verify(publicKey: Uint8Array, message: Uint8Array, signature: Uint8Array): boolean {
+    const key = crypto.createPublicKey({
+      key: Buffer.concat([ED25519_SPKI_PREFIX, publicKey]),
+      format: "der",
+      type: "spki",
+    });
+    return crypto.verify(null, message, key, signature);
+  },
+};
 
 const defaultMsgID = "msg_p5jXN8AQM9LWM0D4loKWxJek";
 const defaultPayload = `{"test": 2432232314}`;
@@ -866,4 +918,31 @@ test("asymmetric verify challenge response rejects wrong responses", () => {
       asymChallengeResponse
     );
   }, WebhookVerificationError);
+});
+
+test("secrets and keys with surrounding whitespace are accepted", () => {
+  // e.g. a trailing newline when they're read from a file
+  const testPayload = new TestPayload();
+  const wh = new Webhook(` ${defaultSecret}\n`);
+  wh.verify(testPayload.payload, testPayload.header);
+
+  const signer = new WebhookAsymmetricSigner(`${asymSecretKey}\r\n`);
+  const verifier = new WebhookAsymmetric(asymEndpointId, [`\t${asymPublicKey}\n`]);
+  verifier.verify(asymPayload, asymHeaders(asymPayload, signer));
+});
+
+test("asymmetric verify rejects a non-canonical signature encoding", () => {
+  const headers = asymHeaders();
+  // The last base64 character carries 2 padding bits, which must be zero. Setting one gives
+  // the same signature bytes under a different encoding, which must not verify.
+  const signature = headers["webhook-signature"];
+  const last = signature.at(-3) as string;
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const tweaked = alphabet[alphabet.indexOf(last) ^ 1];
+  headers["webhook-signature"] = `${signature.slice(0, -3)}${tweaked}==`;
+  assert.throws(
+    () =>
+      new WebhookAsymmetric(asymEndpointId, [asymPublicKey]).verify(asymPayload, headers),
+    WebhookVerificationError
+  );
 });

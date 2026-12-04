@@ -1,6 +1,7 @@
-import * as base64 from "@stablelib/base64";
-import type * as Ed25519 from "@stablelib/ed25519";
-import * as sha256 from "fast-sha256";
+import * as ed25519 from "@noble/ed25519";
+import { hmac } from "@noble/hashes/hmac.js";
+import { sha256, sha512 } from "@noble/hashes/sha2.js";
+import { base64 } from "@scure/base";
 import { timingSafeEqual } from "./timing_safe_equal";
 
 const WEBHOOK_TOLERANCE_IN_SECONDS = 5 * 60; // 5 minutes
@@ -23,19 +24,17 @@ const ED25519_SPKI_PREFIX = Uint8Array.of(
   0x00
 );
 
-let ed25519Module: typeof Ed25519 | undefined;
-
-/** Load `@stablelib/ed25519` on first use, rather than when this module loads.
+/** `@noble/ed25519`, set up for its synchronous API, which needs a SHA-512 implementation.
  *
- * It loads `@stablelib/random`, which calls `require("crypto")` while loading. That crashes
- * bundles that can't require Node built-ins, such as esbuild's ESM output for Node. Loading it
- * lazily keeps it out of the way of anyone not verifying or signing asymmetric signatures.
+ * It's set up on first use rather than when this module loads, so the module has no side
+ * effects and bundlers can drop ed25519 and SHA-512 for anyone who only uses `Webhook`. The
+ * library is bundled into this package's build, so this doesn't touch anyone else's copy.
  */
-function ed25519(): typeof Ed25519 {
-  if (ed25519Module === undefined) {
-    ed25519Module = require("@stablelib/ed25519") as typeof Ed25519;
+function ed(): typeof ed25519 {
+  if (ed25519.hashes.sha512 === undefined) {
+    ed25519.hashes.sha512 = sha512;
   }
-  return ed25519Module;
+  return ed25519;
 }
 
 class ExtendableError extends Error {
@@ -163,9 +162,9 @@ function challengeResponse(
   identifier: string
 ): string {
   const encoder = new TextEncoder();
-  const verificationKey = sha256.hmac(endpointKey, encoder.encode("wev-v1"));
+  const verificationKey = hmac(sha256, endpointKey, encoder.encode("wev-v1"));
   const signature = base64.encode(
-    sha256.hmac(verificationKey, encoder.encode(challenge))
+    hmac(sha256, verificationKey, encoder.encode(challenge))
   );
   return `${identifier},${signature}`;
 }
@@ -185,6 +184,9 @@ export class Webhook {
       if (typeof secret !== "string") {
         throw new Error("Expected secret to be of type string");
       }
+      // Surrounding whitespace isn't part of the secret, e.g. a trailing newline when it's
+      // read from a file.
+      secret = secret.trim();
       if (secret.startsWith(Webhook.prefix)) {
         secret = secret.substring(Webhook.prefix.length);
       }
@@ -238,7 +240,7 @@ export class Webhook {
     const timestampNumber = Math.floor(timestamp.getTime() / 1000);
     const prefix = new TextEncoder().encode(`${msgId}.${timestampNumber}.`);
     const toSign = concatBytes(prefix, bytes);
-    const expectedSignature = base64.encode(sha256.hmac(this.key, toSign));
+    const expectedSignature = base64.encode(hmac(sha256, this.key, toSign));
     return `v1,${expectedSignature}`;
   }
 
@@ -297,6 +299,7 @@ export class WebhookAsymmetric {
       if (typeof publicKey !== "string") {
         throw new Error("Expected public key to be of type string");
       }
+      publicKey = publicKey.trim();
       if (!publicKey.startsWith(WebhookAsymmetric.prefix)) {
         throw new Error(`Public key must start with "${WebhookAsymmetric.prefix}".`);
       }
@@ -331,7 +334,7 @@ export class WebhookAsymmetric {
     const bytes = payloadBytes(payload);
     const timestampNumber = Math.floor(timestamp.getTime() / 1000);
     const prefix = new TextEncoder().encode(`${endpointId}.${msgId}.${timestampNumber}.`);
-    return sha256.hash(concatBytes(prefix, bytes));
+    return sha256(concatBytes(prefix, bytes));
   }
 
   /** Format a raw 64 byte ed25519 signature for the `webhook-signature` header
@@ -413,7 +416,10 @@ export class WebhookAsymmetric {
         return false;
       }
       return this.publicKeys.some((publicKey) =>
-        ed25519().verify(publicKey, digest, signature)
+        // zip215: false for strict RFC 8032 verification: canonical encodings only, and no
+        // small-order public keys. noble's default (ZIP215) accepts any signature for a
+        // small-order public key.
+        ed().verify(signature, digest, publicKey, { zip215: false })
       );
     });
     if (!found) {
@@ -474,7 +480,7 @@ export class WebhookAsymmetric {
  */
 export class WebhookAsymmetricSigner {
   private static prefix = "whsk_";
-  private readonly secretKey: Uint8Array;
+  private readonly seed: Uint8Array;
   private readonly publicKeyBytes: Uint8Array;
 
   /**
@@ -485,6 +491,7 @@ export class WebhookAsymmetricSigner {
     if (typeof secretKey !== "string") {
       throw new Error("Expected secret key to be of type string");
     }
+    secretKey = secretKey.trim();
     if (!secretKey.startsWith(WebhookAsymmetricSigner.prefix)) {
       throw new Error(`Secret key must start with "${WebhookAsymmetricSigner.prefix}".`);
     }
@@ -496,9 +503,8 @@ export class WebhookAsymmetricSigner {
         `Secret key must be ${ED25519_SEED_LENGTH} bytes, got ${seed.length}.`
       );
     }
-    const keyPair = ed25519().generateKeyPairFromSeed(seed);
-    this.secretKey = keyPair.secretKey;
-    this.publicKeyBytes = keyPair.publicKey;
+    this.seed = seed;
+    this.publicKeyBytes = ed().getPublicKey(seed);
   }
 
   /** Sign `payload` sent to the given endpoint, with the given message id and timestamp.
@@ -520,7 +526,7 @@ export class WebhookAsymmetricSigner {
       timestamp,
       payload
     );
-    return WebhookAsymmetric.formatSignature(ed25519().sign(this.secretKey, digest));
+    return WebhookAsymmetric.formatSignature(ed().sign(digest, this.seed));
   }
 
   /** The public key (`whpk_...`) matching the secret key, to share with consumers. */
@@ -528,3 +534,12 @@ export class WebhookAsymmetricSigner {
     return WebhookAsymmetric.formatPublicKey(this.publicKeyBytes);
   }
 }
+
+/** The default export, for `import standardwebhooks from "standardwebhooks"`, which worked
+ * while the package was CommonJS only. Prefer the named exports. */
+export default {
+  Webhook,
+  WebhookAsymmetric,
+  WebhookAsymmetricSigner,
+  WebhookVerificationError,
+};

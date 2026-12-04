@@ -2,3 +2,4 @@
 /src/openapi
 
 node_modules
+/build
