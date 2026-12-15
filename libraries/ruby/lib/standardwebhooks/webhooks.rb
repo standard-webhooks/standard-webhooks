@@ -38,7 +38,8 @@ module StandardWebhooks
 
       signature = sign(msg_id, msg_timestamp, payload)
 
-      passed_signatures = msg_signature.split(" ")
+      # As bytes: header values can be in any encoding, and not always valid.
+      passed_signatures = msg_signature.b.split(" ")
       matched = passed_signatures.any? do |versioned_signature|
         ::StandardWebhooks.secure_compare(versioned_signature, signature)
       end
@@ -57,7 +58,8 @@ module StandardWebhooks
         raise WebhookSigningError, "Invalid timestamp"
       end
 
-      to_sign = "#{msg_id}.#{timestamp}.#{payload}"
+      # As bytes, so the ID and the payload can be in different encodings.
+      to_sign = "#{msg_id}.#{timestamp}.".b + payload.to_s.b
       signature = Base64.encode64(OpenSSL::HMAC.digest(OpenSSL::Digest.new("sha256"), @secret, to_sign)).strip
 
       "v1,#{signature}"
