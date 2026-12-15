@@ -118,7 +118,8 @@ module StandardWebhooks
 
       digest = self.class.signed_content_hash(@endpoint_id, msg_id, timestamp, payload)
 
-      passed_signatures = msg_signature.split(" ")
+      # As bytes: header values can be in any encoding, and not always valid.
+      passed_signatures = msg_signature.b.split(" ")
       matched = passed_signatures.any? do |versioned_signature|
         version, signature = versioned_signature.split(",", 2)
         next false unless version == SIGNATURE_IDENTIFIER && signature
