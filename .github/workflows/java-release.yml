@@ -6,12 +6,14 @@ on:
       - "v*"
 
 permissions:
+  contents: read
   id-token: write
 
 jobs:
   build:
     name: Java Release
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: Release
     env:
       GPG_PASSPHRASE: ${{ secrets.OSSRH_GPG_SECRET_KEY_PASSWORD }}

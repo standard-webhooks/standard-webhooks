@@ -4,11 +4,13 @@ on:
     tags:
       - "v*"
 permissions:
+  contents: read
   id-token: write
 jobs:
   build:
     name: Build source distribution
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: Release
     steps:
       - uses: actions/checkout@v7.0.1
