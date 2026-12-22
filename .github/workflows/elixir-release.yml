@@ -15,12 +15,12 @@ jobs:
     environment: Release
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       # Trusted publishing needs Hex >= 2.6 (installed by `mix local.hex`
       # below) running on OTP >= 27, so this doesn't use .tool-versions.
       - name: Setup Elixir
-        uses: erlef/setup-beam@v1
+        uses: erlef/setup-beam@v1.24.1
         with:
           otp-version: "27"
           elixir-version: "1.18"

@@ -16,9 +16,9 @@ jobs:
         php: [8.0, 8.1, 8.2, 8.3]
         dependency-version: [prefer-lowest, prefer-stable]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - name: Install dependencies
-        uses: php-actions/composer@v6
+        uses: php-actions/composer@v6.1.2
         with:
           working_dir: "libraries"
       - name: run lint
