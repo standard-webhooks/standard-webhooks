@@ -6,13 +6,14 @@ on:
       - "v*"
 
 permissions:
+  contents: read
   id-token: write
-  contents: write
 
 jobs:
   build:
     name: Ruby Release
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: Release
 
     steps:

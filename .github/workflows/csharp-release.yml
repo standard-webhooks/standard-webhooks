@@ -6,12 +6,14 @@ on:
       - "v*"
 
 permissions:
+  contents: read
   id-token: write
 
 jobs:
   dotnet:
     name: C# Release
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: Release
 
     steps:
