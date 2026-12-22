@@ -163,7 +163,7 @@ Or more likely, with a minified JSON (assuming that's what is sent):
 msg_2KWPBgLlAfxdpx2AI54pPJ85f4W.1674087231.{"type":"contact.created","timestamp":"2022-11-03T20:26:10.344522Z","data":{"id":"1f81eb52-5198-4599-803e-771906343485"}}
 ```
 
-It's important that both the message id and the timestamp not be user controlled, or at the very least not be allowed to include any `.` to prevent certain attacks.
+The message ID (`msg_id`) is chosen by the producer, must not be user controlled, and must not include a `.`. Because the signed content is `.`-delimited, permitting `.` in `msg_id` allows an attacker to shift the delimiter boundary between `msg_id`, `timestamp`, and `payload` while keeping the signature valid. Likewise, the timestamp must be an integer unix timestamp and must not include a `.`.
 
 Note: while it's OK (and recommended) to minimize the JSON body when serialized for sending, it's important to make sure that the payload sent is the same as the payload signed. Cryptographic signatures are sensitive to even the smallest changes, and even a stray space can cause the signature to be invalid. This is a very common failure mode as many webhook consumers often accidentally parse the body as json, and then serialize it again, which can cause for failed verification due to minor changes in serialization of JSON (which is not necessarily the same across implementations, or even multiple invocations of the same implementation).
 
@@ -251,7 +251,7 @@ All of the headers should be prefixed with `webhook-` and follow the exact namin
 
 The headers are:
 
-- `webhook-id`: the unique webhook identifier described in the sections above.
+- `webhook-id`: the unique webhook identifier described in the sections above (must not include a `.`).
 - `webhook-timestamp`: integer unix timestamp (seconds since epoch).
 - `webhook-signature`: the signature(s) of this webhook.
 
@@ -276,6 +276,7 @@ Verifying signatures is similar to creating them, though there are a few conside
 - When verifying asymmetric signatures, use the endpoint ID the producer shared with you, never one taken from the request.
 - Asymmetric key pairs are rotated by the producer, and the consumer may not know which of the producer's public keys signed a given webhook. Consumers (and libraries) should therefore support verifying against a list of trusted public keys, and accept the webhook if any signature in the header verifies with any of them.
 - Make sure to verify the `webhook-timestamp` header has a timestamp that is within some allowable tolerance of the current timestamp to prevent replay attacks.
+- Reject webhooks whose `webhook-id` contains a `.` so the `.`-delimited signed content cannot be ambiguously re-split across `msg_id`, `timestamp`, and `payload`.
 - Use the `webhook-id` header as an idempotency key to prevent accidentally processing the same webhook more than once (e.g. save the IDs in redis for 5 minutes).
 
 ### Operational considerations
