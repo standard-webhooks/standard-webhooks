@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - "libraries/ruby/**"
+      - "spec/test-vectors/**"
       - ".github/workflows/ruby-lint.yml"
 
 jobs:
@@ -30,4 +31,8 @@ jobs:
       - name: Build
         run: |
           bundler exec rake build
+        working-directory: libraries/ruby
+
+      - name: Test
+        run: bundler exec rspec -I lib
         working-directory: libraries/ruby

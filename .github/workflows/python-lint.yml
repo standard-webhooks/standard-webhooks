@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - "libraries/python/**"
+      - "spec/test-vectors/**"
       - ".github/workflows/python-lint.yml"
 defaults:
   run:
@@ -20,6 +21,8 @@ jobs:
         run: uv sync
       - name: Run linting
         run: uv run scripts/lint.sh
+      - name: Check shared test vectors
+        run: uv run python ../../spec/test-vectors/generate.py --check
   test:
     name: Python Test
     runs-on: ubuntu-latest
