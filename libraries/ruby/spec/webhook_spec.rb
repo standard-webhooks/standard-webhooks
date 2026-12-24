@@ -180,6 +180,44 @@ describe StandardWebhooks::Webhook do
     expect(json["test"]).to eq(2432232314)
   end
 
+  it "signature header that isn't valid UTF-8 raises error" do
+    testPayload = TestPayload.new
+    testPayload.headers["webhook-signature"] = "v1,\xFF\xFE"
+
+    wh = StandardWebhooks::Webhook.new(testPayload.secret)
+
+    expect {
+      wh.verify(testPayload.payload, testPayload.headers)
+    }.to raise_error(StandardWebhooks::WebhookVerificationError, "No matching signature found")
+  end
+
+  it "signatures that aren't valid UTF-8 are skipped" do
+    testPayload = TestPayload.new
+    testPayload.headers["webhook-signature"] = "v1,\xFF\xFE #{testPayload.headers["webhook-signature"]}"
+
+    wh = StandardWebhooks::Webhook.new(testPayload.secret)
+
+    json = wh.verify(testPayload.payload, testPayload.headers)
+    expect(json["test"]).to eq(2432232314)
+  end
+
+  it "non-ASCII id and payload in different encodings are valid" do
+    # Rack, for one, gives header values and the raw body as binary (ASCII-8BIT) strings.
+    msg_id = "msg_é"
+    payload = '{"test": "é"}'
+    timestamp = Time.now.to_i
+    signature = Base64.strict_encode64(
+      OpenSSL::HMAC.digest("sha256", Base64.decode64(DEFAULT_SECRET), "#{msg_id}.#{timestamp}.#{payload}")
+    )
+
+    wh = StandardWebhooks::Webhook.new(DEFAULT_SECRET)
+
+    [[msg_id.b, payload], [msg_id, payload.b], [msg_id.b, payload.b]].each do |id, body|
+      headers = {"webhook-id" => id, "webhook-timestamp" => timestamp.to_s, "webhook-signature" => "v1,#{signature}"}
+      expect(wh.verify(body, headers)["test"]).to eq("é")
+    end
+  end
+
   it "valid signature with an unknown version raises error" do
     testPayload = TestPayload.new
     testPayload.headers["webhook-signature"] = "v2,#{testPayload.signature}"
@@ -425,6 +463,18 @@ describe StandardWebhooks::WebhookAsymmetric do
     expect {
       wh.verify('{"test": 2432232315}', testPayload.headers)
     }.to raise_error(StandardWebhooks::WebhookVerificationError, "No matching signature found")
+  end
+
+  it "signatures that aren't valid UTF-8 are skipped" do
+    testPayload = AsymmetricTestPayload.new
+    testPayload.headers["webhook-signature"] = "v2a,\xFF\xFE"
+
+    expect {
+      wh.verify(testPayload.payload, testPayload.headers)
+    }.to raise_error(StandardWebhooks::WebhookVerificationError, "No matching signature found")
+
+    testPayload.headers["webhook-signature"] = "v2a,\xFF\xFE #{testPayload.signature}"
+    expect(wh.verify(testPayload.payload, testPayload.headers)["test"]).to eq(2432232314)
   end
 
   it "valid signature with another version raises error" do
