@@ -7,8 +7,9 @@ if (Webhook !== sw.Webhook) {
 
 async function main(): Promise<void> {
   // Compiled to require(), which loads the ESM cases.mjs on Node versions with require(esm).
-  const { runCases } = await import("./shared/cases.mjs");
+  const { runCases, runAsyncCases } = await import("./shared/cases.mjs");
   runCases(sw);
+  await runAsyncCases(sw);
 }
 
 main().catch((e) => {

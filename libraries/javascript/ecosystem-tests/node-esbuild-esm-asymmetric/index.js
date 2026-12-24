@@ -1,4 +1,8 @@
 import * as sw from "standardwebhooks";
-import { asymmetricCases, runCases } from "./shared/cases.mjs";
+import { asymmetricCases, mldsaCases, runCases, runAsyncCases } from "./shared/cases.mjs";
 
 runCases(sw, asymmetricCases);
+runAsyncCases(sw, mldsaCases).catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

@@ -75,6 +75,52 @@ Verifying the response as a producer (throws `WebhookVerificationError` if it do
 wh.verifyEndpointVerificationResponse(challenge, response_headers["webhook-challenge-response"]);
 ```
 
+## Experimental ML-DSA-65 signatures
+
+> **Experimental.** `v3h` is not an accepted Standard Webhooks scheme. Other SDKs do not verify it.
+
+The library supports pure ML-DSA-65 (FIPS 204) signatures without prehash. The API is asynchronous.
+
+Verifying a webhook:
+
+```javascript
+import { WebhookMlDsa } from "standardwebhooks"
+
+const wh = new WebhookMlDsa(endpoint_id, ["whpqpk_..."], { provider: "auto" });
+await wh.verify(webhook_payload, webhook_headers);
+```
+
+Configure only trusted public keys (`whpqpk_`, 1952 bytes). Do not take a key, endpoint ID, or algorithm from request headers. The verifier accepts any configured key, so rotate keys by adding the new key to the list. The endpoint ID must not be empty and must not contain `.`.
+
+Pass `webhook_payload` as the raw request body exactly as received, before JSON parsing. Pass a `Buffer` or `Uint8Array` for binary bodies. A string is verified as its UTF-8 encoding.
+
+The signed content is `endpoint_id.msg_id.timestamp.payload` with the fixed UTF-8 context `standard-webhooks/v3h`. The signature token is `v3h,<base64 signature>`.
+
+The verifier limits the signature header to 32,768 UTF-8 bytes and 32 space-delimited tokens. It considers at most 8 `v3h` tokens. The base64 body must have 4,412 characters and decode to 3,309 bytes. It checks the timestamp before verification and rejects timestamps outside 5 minutes.
+
+The `provider` option selects the implementation:
+
+- `auto` (default) uses native WebCrypto ML-DSA-65 when the runtime supports the fixed context. Otherwise it uses the portable JavaScript implementation.
+- `native` requires native WebCrypto ML-DSA-65. It rejects a runtime without support or without fixed-context support.
+- `portable` uses `@noble/post-quantum` and never calls WebCrypto sign or verify.
+
+Signing with a local seed (`whpqsk_` followed by the 32 byte seed):
+
+```javascript
+import { WebhookMlDsaSigner } from "standardwebhooks"
+
+const signer = new WebhookMlDsaSigner("whpqsk_...", { provider: "auto" });
+const signature = await signer.sign(endpoint_id, msg_id, timestamp, payload);
+const publicKey = await signer.publicKey(); // "whpqpk_...", share it with consumers
+```
+
+Limitations:
+
+- The portable implementation uses `@noble/post-quantum` 0.8.1. It has no independent audit and does not claim constant-time execution. Use native WebCrypto when your threat model requires a reviewed native implementation.
+- Native ML-DSA-65 availability differs by runtime. For example, Node.js 22 has no native ML-DSA-65 and uses the portable provider under `auto`.
+- Portable verification and signing run JavaScript on the event loop. A large verification count adds CPU load.
+- The verifier does not store message IDs. Use `webhook-id` as an idempotency key to prevent replay within the timestamp tolerance.
+
 # Development
 
 ## Requirements
@@ -107,6 +153,7 @@ npm test
 # License
 
 MIT. The package bundles [`@noble/hashes`](https://github.com/paulmillr/noble-hashes),
-[`@noble/ed25519`](https://github.com/paulmillr/noble-ed25519) and
+[`@noble/ed25519`](https://github.com/paulmillr/noble-ed25519),
+[`@noble/post-quantum`](https://github.com/paulmillr/noble-post-quantum) and
 [`@scure/base`](https://github.com/paulmillr/scure-base), also MIT: their licenses are in
 `dist/THIRD_PARTY_LICENSES`.

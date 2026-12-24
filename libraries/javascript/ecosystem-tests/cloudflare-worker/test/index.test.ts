@@ -1,10 +1,18 @@
 import { exports } from "cloudflare:workers";
 import * as sw from "standardwebhooks";
 import { describe, expect, it } from "vitest";
-import { cases } from "../shared/cases.mjs";
+import { cases, mldsaCasesForRuntime } from "../shared/cases.mjs";
 
 describe("shared cases inside workerd", () => {
   for (const [name, fn] of Object.entries(cases)) {
+    it(name, () => fn(sw));
+  }
+});
+
+const mldsaCases = await mldsaCasesForRuntime();
+
+describe("shared ML-DSA cases inside workerd", () => {
+  for (const [name, fn] of Object.entries(mldsaCases)) {
     it(name, () => fn(sw));
   }
 });
