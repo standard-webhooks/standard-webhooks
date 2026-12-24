@@ -5,6 +5,22 @@ documented here.
 
 ## Unreleased
 
+### Go
+
+- Add experimental pure ML-DSA-65 (`v3h`) signatures behind the new
+  synchronous `WebhookMlDsa` and `WebhookMlDsaSigner` types. The `v3h`
+  scheme is not accepted and is not for production use.
+  - The signed content is `endpoint_id.msg_id.timestamp.payload` with the
+    fixed UTF-8 context `standard-webhooks/v3h`. The keys use `whpqpk_` and
+    `whpqsk_` prefixes.
+  - Go 1.27 and later use the standard library `crypto/mldsa` package with
+    no new dependencies. Older Go versions compile the API but return
+    `ErrMlDsaUnsupported`.
+  - Verification applies the shared 32,768 byte signature header limit, a
+    32 token limit, an 8 candidate limit per algorithm, and canonical
+    integer timestamp validation for `v1`, `v2a`, and `v3h`. The `v2a`
+    verifier requires the strict 88 character base64 signature body.
+
 ### JavaScript
 
 - Add experimental pure ML-DSA-65 (`v3h`) signatures behind the new

@@ -236,7 +236,8 @@ How public keys are distributed (e.g. shown in a dashboard, or published by the 
 ##### Experimental ML-DSA-65 signatures
 
 > **Experimental.** The `v3h` scheme is a proposal. It is not an accepted signature
-> scheme and it is not for production use. Other SDKs do not verify it.
+> scheme and it is not for production use. Other SDKs may not verify it; the Go and
+> TypeScript SDKs support it.
 
 `v3h` uses pure ML-DSA-65 (FIPS 204) without prehash (no HashML-DSA). It signs the same
 content as `v2a`: `endpoint_id.msg_id.timestamp.payload`. It uses the fixed UTF-8

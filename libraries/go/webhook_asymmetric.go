@@ -8,14 +8,16 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
 
 const (
-	webhookPublicKeyPrefix     string = "whpk_"
-	webhookSecretKeyPrefix     string = "whsk_"
-	asymmetricSignatureVersion string = "v2a"
+	webhookPublicKeyPrefix      string = "whpk_"
+	webhookSecretKeyPrefix      string = "whsk_"
+	asymmetricSignatureVersion  string = "v2a"
+	ed25519SignatureBase64Chars        = 88
 )
 
 var (
@@ -103,18 +105,31 @@ func (wh *WebhookAsymmetric) verify(payload []byte, headers http.Header, enforce
 		return err
 	}
 
+	tokens, err := signatureTokens(msgSignature)
+	if err != nil {
+		return fmt.Errorf("unable to verify payload, err: %w", err)
+	}
+
 	digest, err := AsymmetricSignedContentHash(wh.endpointID, msgId, timestamp, payload)
 	if err != nil {
 		return err
 	}
 
 	prefix := asymmetricSignatureVersion + ","
-	for _, versionedSignature := range strings.Split(msgSignature, " ") {
-		encoded, ok := strings.CutPrefix(versionedSignature, prefix)
-		if !ok {
+	candidates := 0
+	for _, versionedSignature := range tokens {
+		if !strings.HasPrefix(versionedSignature, prefix) {
 			continue
 		}
-		signature, err := base64enc.DecodeString(encoded)
+		if candidates >= maxSignatureCandidates {
+			break
+		}
+		candidates++
+		encoded := strings.TrimPrefix(versionedSignature, prefix)
+		if len(encoded) != ed25519SignatureBase64Chars {
+			continue
+		}
+		signature, err := decodeStrictBase64(encoded)
 		if err != nil || len(signature) != ed25519.SignatureSize {
 			continue
 		}
@@ -225,9 +240,30 @@ func AsymmetricSignedContentHash(endpointID string, msgID string, timestamp time
 	}
 
 	h := sha256.New()
-	fmt.Fprintf(h, "%s.%s.%d.", endpointID, msgID, timestamp.Unix())
+	h.Write(appendSignedContentPrefix(nil, endpointID, msgID, timestamp))
 	h.Write(payload)
 	return h.Sum(nil), nil
+}
+
+// signedContentBytes builds the raw `endpoint_id.msg_id.timestamp.payload` content.
+func signedContentBytes(endpointID string, msgID string, timestamp time.Time, payload []byte) ([]byte, error) {
+	if err := validateEndpointID(endpointID); err != nil {
+		return nil, err
+	}
+
+	content := make([]byte, 0, len(endpointID)+len(msgID)+len(payload)+24)
+	content = appendSignedContentPrefix(content, endpointID, msgID, timestamp)
+	content = append(content, payload...)
+	return content, nil
+}
+
+func appendSignedContentPrefix(dst []byte, endpointID string, msgID string, timestamp time.Time) []byte {
+	dst = append(dst, endpointID...)
+	dst = append(dst, '.')
+	dst = append(dst, msgID...)
+	dst = append(dst, '.')
+	dst = strconv.AppendInt(dst, timestamp.Unix(), 10)
+	return append(dst, '.')
 }
 
 // FormatAsymmetricSignature formats a raw 64 byte ed25519 signature for the

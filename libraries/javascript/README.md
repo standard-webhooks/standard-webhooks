@@ -77,7 +77,7 @@ wh.verifyEndpointVerificationResponse(challenge, response_headers["webhook-chall
 
 ## Experimental ML-DSA-65 signatures
 
-> **Experimental.** `v3h` is not an accepted Standard Webhooks scheme. Other SDKs do not verify it.
+> **Experimental.** `v3h` is not an accepted Standard Webhooks scheme. The TypeScript and Go SDKs support it; other SDKs may not verify it.
 
 The library supports pure ML-DSA-65 (FIPS 204) signatures without prehash. The API is asynchronous.
 
