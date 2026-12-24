@@ -3,6 +3,8 @@ import * as crypto from "node:crypto";
 import { test } from "node:test";
 import * as vm from "node:vm";
 
+import * as nobleEd25519 from "@noble/ed25519";
+
 import {
   Webhook,
   WebhookAsymmetric,
@@ -945,4 +947,257 @@ test("asymmetric verify rejects a non-canonical signature encoding", () => {
       new WebhookAsymmetric(asymEndpointId, [asymPublicKey]).verify(asymPayload, headers),
     WebhookVerificationError
   );
+});
+
+// Header limits and canonical timestamps shared by the existing verifiers.
+
+test("asymmetric verify rejects headers larger than 32768 bytes", () => {
+  const signer = new WebhookAsymmetricSigner(asymSecretKey);
+  const verifier = new WebhookAsymmetric(asymEndpointId, [signer.publicKey()]);
+  const timestamp = new Date();
+  const signature = signer.sign(asymEndpointId, asymMsgId, timestamp, asymPayload);
+  const seconds = Math.floor(timestamp.getTime() / 1000).toString();
+  const fillerLength = 32768 - signature.length - 1;
+  const atLimit = `${signature} v1,${"A".repeat(fillerLength - 3)}`;
+  assert.equal(atLimit.length, 32768);
+  assert.deepEqual(
+    verifier.verify(asymPayload, {
+      "webhook-id": asymMsgId,
+      "webhook-timestamp": seconds,
+      "webhook-signature": atLimit,
+    }),
+    JSON.parse(asymPayload)
+  );
+  assert.throws(() => {
+    verifier.verify(asymPayload, {
+      "webhook-id": asymMsgId,
+      "webhook-timestamp": seconds,
+      "webhook-signature": `${atLimit}A`,
+    });
+  }, WebhookVerificationError);
+});
+
+test("asymmetric verify rejects more than 32 tokens", () => {
+  const signer = new WebhookAsymmetricSigner(asymSecretKey);
+  const verifier = new WebhookAsymmetric(asymEndpointId, [signer.publicKey()]);
+  const timestamp = new Date();
+  const signature = signer.sign(asymEndpointId, asymMsgId, timestamp, asymPayload);
+  const seconds = Math.floor(timestamp.getTime() / 1000).toString();
+  const accepted = [signature, ...Array(31).fill("v1,AAAA")].join(" ");
+  assert.deepEqual(
+    verifier.verify(asymPayload, {
+      "webhook-id": asymMsgId,
+      "webhook-timestamp": seconds,
+      "webhook-signature": accepted,
+    }),
+    JSON.parse(asymPayload)
+  );
+  const rejected = [signature, ...Array(32).fill("v1,AAAA")].join(" ");
+  assert.throws(() => {
+    verifier.verify(asymPayload, {
+      "webhook-id": asymMsgId,
+      "webhook-timestamp": seconds,
+      "webhook-signature": rejected,
+    });
+  }, WebhookVerificationError);
+});
+
+test("asymmetric verify considers at most 8 Ed25519 tokens", (t) => {
+  const signer = new WebhookAsymmetricSigner(asymSecretKey);
+  const verifier = new WebhookAsymmetric(asymEndpointId, [asymPublicKey]);
+  const timestamp = new Date();
+  const signature = signer.sign(asymEndpointId, asymMsgId, timestamp, asymPayload);
+  const seconds = Math.floor(timestamp.getTime() / 1000).toString();
+  const headersFor = (value: string) => ({
+    "webhook-id": asymMsgId,
+    "webhook-timestamp": seconds,
+    "webhook-signature": value,
+  });
+  // First verification configures the Ed25519 SHA-512 hook.
+  assert.deepEqual(verifier.verify(asymPayload, headersFor(signature)), {
+    type: "contact.created",
+    timestamp: "2022-11-03T20:26:10.344522Z",
+    data: { id: "1f81eb52-5198-4599-803e-771906343485" },
+  });
+  const bogus = `v2a,${base64.encode(new Uint8Array(64).fill(1))}`;
+  const hashSpy = t.mock.method((nobleEd25519 as any).hashes, "sha512");
+
+  const eight = [bogus, bogus, bogus, bogus, bogus, bogus, bogus, signature].join(" ");
+  verifier.verify(asymPayload, headersFor(eight));
+  assert.equal(hashSpy.mock.callCount(), 8);
+
+  // Extra Ed25519 tokens are not considered: a valid token after the 8th is ignored.
+  hashSpy.mock.resetCalls();
+  const validSixth = [bogus, bogus, bogus, bogus, bogus, signature].join(" ");
+  assert.deepEqual(
+    verifier.verify(asymPayload, headersFor(validSixth)),
+    JSON.parse(asymPayload)
+  );
+  assert.equal(hashSpy.mock.callCount(), 6);
+
+  hashSpy.mock.resetCalls();
+  const nine = [bogus, bogus, bogus, bogus, bogus, bogus, bogus, bogus, signature].join(
+    " "
+  );
+  assert.throws(() => {
+    verifier.verify(asymPayload, headersFor(nine));
+  }, WebhookVerificationError);
+  assert.equal(hashSpy.mock.callCount(), 8);
+});
+
+test("verify rejects non-canonical timestamp headers", () => {
+  const timestamp = Math.floor(Date.now() / 1000).toString();
+  const wh = new Webhook(defaultSecret);
+  const payload = defaultPayload;
+  for (const malformed of [
+    `${timestamp}abc`,
+    `${timestamp} `,
+    ` ${timestamp}`,
+    `${timestamp}.5`,
+    `+${timestamp}`,
+    `0${timestamp}`,
+  ]) {
+    const headers = {
+      "webhook-id": defaultMsgID,
+      "webhook-timestamp": malformed,
+      "webhook-signature": wh.sign(
+        defaultMsgID,
+        new Date(Number(timestamp) * 1000),
+        payload
+      ),
+    };
+    assert.throws(
+      () => {
+        wh.verify(payload, headers);
+      },
+      WebhookVerificationError,
+      malformed
+    );
+  }
+
+  const signer = new WebhookAsymmetricSigner(asymSecretKey);
+  const verifier = new WebhookAsymmetric(asymEndpointId, [asymPublicKey]);
+  for (const malformed of [`${timestamp}abc`, `${timestamp} `, `0${timestamp}`]) {
+    const headers = {
+      "webhook-id": asymMsgId,
+      "webhook-timestamp": malformed,
+      "webhook-signature": signer.sign(
+        asymEndpointId,
+        asymMsgId,
+        new Date(Number(timestamp) * 1000),
+        asymPayload
+      ),
+    };
+    assert.throws(
+      () => {
+        verifier.verify(asymPayload, headers);
+      },
+      WebhookVerificationError,
+      malformed
+    );
+  }
+});
+
+test("symmetric verify rejects headers larger than 32768 bytes and more than 32 tokens", () => {
+  const wh = new Webhook(defaultSecret);
+  const timestamp = new Date();
+  const signature = wh.sign(defaultMsgID, timestamp, defaultPayload);
+  const seconds = Math.floor(timestamp.getTime() / 1000).toString();
+  const headersFor = (value: string) => ({
+    "webhook-id": defaultMsgID,
+    "webhook-timestamp": seconds,
+    "webhook-signature": value,
+  });
+  const fillerLength = 32768 - signature.length - 1;
+  const atLimit = `${signature} v1,${"A".repeat(fillerLength - 3)}`;
+  assert.equal(atLimit.length, 32768);
+  assert.deepEqual(
+    wh.verify(defaultPayload, headersFor(atLimit)),
+    JSON.parse(defaultPayload)
+  );
+  assert.throws(
+    () => wh.verify(defaultPayload, headersFor(`${atLimit}A`)),
+    WebhookVerificationError
+  );
+
+  const accepted = [signature, ...Array(31).fill("v1,AAAA")].join(" ");
+  assert.deepEqual(
+    wh.verify(defaultPayload, headersFor(accepted)),
+    JSON.parse(defaultPayload)
+  );
+  const rejected = [signature, ...Array(32).fill("v1,AAAA")].join(" ");
+  assert.throws(
+    () => wh.verify(defaultPayload, headersFor(rejected)),
+    WebhookVerificationError
+  );
+});
+
+test("symmetric verify considers at most 8 v1 signature tokens", () => {
+  const wh = new Webhook(defaultSecret);
+  const timestamp = new Date();
+  const payload = defaultPayload;
+  const signature = wh.sign(defaultMsgID, timestamp, payload);
+  const seconds = Math.floor(timestamp.getTime() / 1000).toString();
+  const headersFor = (value: string) => ({
+    "webhook-id": defaultMsgID,
+    "webhook-timestamp": seconds,
+    "webhook-signature": value,
+  });
+
+  // Six bogus v1 tokens plus the valid one still verify.
+  const bogus = "v1,AAAA";
+  const six = [bogus, bogus, bogus, bogus, bogus, "v1,not-base64!", signature].join(" ");
+  assert.deepEqual(wh.verify(payload, headersFor(six)), JSON.parse(payload));
+
+  // A valid v1 token after 8 bogus or malformed v1 candidates is not considered.
+  const eight = Array(8).fill(bogus);
+  assert.throws(
+    () => wh.verify(payload, headersFor([...eight, signature].join(" "))),
+    WebhookVerificationError
+  );
+  assert.throws(
+    () =>
+      wh.verify(
+        payload,
+        headersFor([...Array(7).fill(bogus), "v1,not-base64!", signature].join(" "))
+      ),
+    WebhookVerificationError
+  );
+  assert.deepEqual(
+    wh.verify(payload, headersFor([...Array(7).fill(bogus), signature].join(" "))),
+    JSON.parse(payload)
+  );
+
+  // Other versions do not consume the v1 candidate count.
+  assert.deepEqual(
+    wh.verify(payload, headersFor([...Array(8).fill("v2a,AAAA"), signature].join(" "))),
+    JSON.parse(payload)
+  );
+});
+
+test("asymmetric verify rejects signature tokens with wrong base64 lengths", () => {
+  const signer = new WebhookAsymmetricSigner(asymSecretKey);
+  const verifier = new WebhookAsymmetric(asymEndpointId, [asymPublicKey]);
+  const timestamp = new Date();
+  const signature = signer.sign(asymEndpointId, asymMsgId, timestamp, asymPayload);
+  const seconds = Math.floor(timestamp.getTime() / 1000).toString();
+  const body = signature.slice("v2a,".length);
+  assert.equal(body.length, 88);
+  for (const token of [
+    `v2a,${body.slice(0, 87)}`,
+    `v2a,${body}A`,
+    `v2a,${body.slice(0, 87)}!`,
+  ]) {
+    assert.throws(
+      () => {
+        verifier.verify(asymPayload, {
+          "webhook-id": asymMsgId,
+          "webhook-timestamp": seconds,
+          "webhook-signature": token,
+        });
+      },
+      WebhookVerificationError,
+      token.slice(0, 8)
+    );
+  }
 });

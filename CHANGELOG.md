@@ -3,6 +3,40 @@
 All notable changes to the Standard Webhooks specification and libraries are
 documented here.
 
+## Unreleased
+
+### Go
+
+- Add experimental pure ML-DSA-65 (`v3h`) signatures behind the new
+  synchronous `WebhookMlDsa` and `WebhookMlDsaSigner` types. The `v3h`
+  scheme is not accepted and is not for production use.
+  - The signed content is `endpoint_id.msg_id.timestamp.payload` with the
+    fixed UTF-8 context `standard-webhooks/v3h`. The keys use `whpqpk_` and
+    `whpqsk_` prefixes.
+  - Go 1.27 and later use the standard library `crypto/mldsa` package with
+    no new dependencies. Older Go versions compile the API but return
+    `ErrMlDsaUnsupported`.
+  - Verification applies the shared 32,768 byte signature header limit, a
+    32 token limit, an 8 candidate limit per algorithm, and canonical
+    integer timestamp validation for `v1`, `v2a`, and `v3h`. The `v2a`
+    verifier requires the strict 88 character base64 signature body.
+
+### JavaScript
+
+- Add experimental pure ML-DSA-65 (`v3h`) signatures behind the new
+  asynchronous `WebhookMlDsa` and `WebhookMlDsaSigner` classes. The `v3h`
+  scheme is not accepted and is not for production use.
+  - The signed content is `endpoint_id.msg_id.timestamp.payload` with the
+    fixed UTF-8 context `standard-webhooks/v3h`. The keys use `whpqpk_` and
+    `whpqsk_` prefixes.
+  - The `provider` option selects `auto`, `native`, or `portable`. `auto`
+    uses WebCrypto ML-DSA-65 when supported, and falls back to the bundled
+    `@noble/post-quantum` implementation. `@noble/post-quantum` 0.8.1 has no
+    independent audit and does not claim constant-time execution.
+  - Verification applies a shared 32,768 byte signature header limit, a 32
+    token limit, an 8 candidate limit per algorithm, and canonical integer
+    timestamp validation for `v1`, `v2a`, and `v3h`.
+
 ## 1.4.2
 
 A follow-up to 1.4.0 and 1.4.1, finishing the JavaScript library's support

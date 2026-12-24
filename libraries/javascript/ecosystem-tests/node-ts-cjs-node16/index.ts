@@ -7,8 +7,9 @@ if (Webhook !== sw.Webhook) {
 
 async function main(): Promise<void> {
   // cases.mjs is ESM, so a CommonJS file loads it with import().
-  const { runCases } = await import("./shared/cases.mjs");
+  const { runCases, runAsyncCases } = await import("./shared/cases.mjs");
   runCases(sw);
+  await runAsyncCases(sw);
 }
 
 main().catch((e) => {

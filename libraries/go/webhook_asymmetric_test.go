@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	standardwebhooks "github.com/standard-webhooks/standard-webhooks/libraries/go"
 )
@@ -417,5 +418,201 @@ func TestWebhookAsymmetricSignAndVerify(t *testing.T) {
 	}
 	if err := wh.Verify(defaultPayload, asymmetricHeaders(defaultMsgID, signature, timestamp)); err != nil {
 		t.Fatalf("expected signature to verify, got %s", err)
+	}
+}
+
+func TestWebhookAsymmetricHeaderLimits(t *testing.T) {
+	signer := asymmetricSigner(t, asymmetricSecretKey)
+	wh, err := standardwebhooks.NewWebhookAsymmetric(asymmetricEndpointID, []string{asymmetricPublicKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	timestamp := time.Now()
+	signature := asymmetricSign(t, signer, asymmetricEndpointID, defaultMsgID, timestamp, defaultPayload)
+	headerFor := func(value string) http.Header {
+		header := asymmetricHeaders(defaultMsgID, value, timestamp)
+		return header
+	}
+
+	fillerLength := 32768 - len(signature) - 1
+	atLimit := signature + " v1," + strings.Repeat("A", fillerLength-3)
+	if len(atLimit) != 32768 {
+		t.Fatalf("header length %d != 32768", len(atLimit))
+	}
+	if err := wh.Verify(defaultPayload, headerFor(atLimit)); err != nil {
+		t.Fatalf("expected a 32768 byte header to verify, got %s", err)
+	}
+	if err := wh.Verify(defaultPayload, headerFor(atLimit+"A")); !errors.Is(err, standardwebhooks.ErrSignatureHeaderTooLarge) {
+		t.Fatalf("expected %s for a 32769 byte header, got %v", standardwebhooks.ErrSignatureHeaderTooLarge, err)
+	}
+
+	multibyte := signature + " v1," + strings.Repeat("é", 16400)
+	if len(multibyte) <= 32768 || utf8.RuneCountInString(multibyte) >= 32768 {
+		t.Fatalf("unexpected multibyte header length: %d bytes, %d runes", len(multibyte), utf8.RuneCountInString(multibyte))
+	}
+	if err := wh.Verify(defaultPayload, headerFor(multibyte)); !errors.Is(err, standardwebhooks.ErrSignatureHeaderTooLarge) {
+		t.Fatalf("expected %s for a multibyte header over 32768 bytes, got %v", standardwebhooks.ErrSignatureHeaderTooLarge, err)
+	}
+
+	accepted := signature
+	for i := 0; i < 31; i++ {
+		accepted += " v1,AAAA"
+	}
+	if err := wh.Verify(defaultPayload, headerFor(accepted)); err != nil {
+		t.Fatalf("expected 32 tokens to verify, got %s", err)
+	}
+	rejected := signature
+	for i := 0; i < 32; i++ {
+		rejected += " v1,AAAA"
+	}
+	if err := wh.Verify(defaultPayload, headerFor(rejected)); !errors.Is(err, standardwebhooks.ErrTooManySignatures) {
+		t.Fatalf("expected %s for 33 tokens, got %v", standardwebhooks.ErrTooManySignatures, err)
+	}
+}
+
+func TestWebhookAsymmetricSignatureCandidates(t *testing.T) {
+	signer := asymmetricSigner(t, asymmetricSecretKey)
+	wh, err := standardwebhooks.NewWebhookAsymmetric(asymmetricEndpointID, []string{asymmetricPublicKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	timestamp := time.Now()
+	signature := asymmetricSign(t, signer, asymmetricEndpointID, defaultMsgID, timestamp, defaultPayload)
+	headersFor := func(value string) http.Header {
+		return asymmetricHeaders(defaultMsgID, value, timestamp)
+	}
+	repeat := func(token string, count int) []string {
+		tokens := make([]string, count)
+		for i := range tokens {
+			tokens[i] = token
+		}
+		return tokens
+	}
+	bogus := "v2a,AAAA"
+	shortBody := "v2a," + base64.StdEncoding.EncodeToString(make([]byte, 32))
+	testCases := []struct {
+		name        string
+		tokens      []string
+		expectedErr error
+	}{
+		{"malformed entries followed by valid signature is valid", append([]string{",,,", "v2a", "v2a,not-base64", "v2a,AAAA", "v1a,abc"}, signature), nil},
+		{"seven malformed v2a candidates then valid", append(repeat(bogus, 7), signature), nil},
+		{"eight malformed v2a candidates consume valid", append(repeat(bogus, 8), signature), standardwebhooks.ErrNoMatchingSignature},
+		{"malformed v2a token with prefix counts", append(repeat(bogus, 7), "v2a,not-base64!", signature), standardwebhooks.ErrNoMatchingSignature},
+		{"wrong length v2a token counts", append(repeat(bogus, 7), shortBody, signature), standardwebhooks.ErrNoMatchingSignature},
+		{"prefix-only v2a token counts", append(repeat(bogus, 7), "v2a,", signature), standardwebhooks.ErrNoMatchingSignature},
+		{"nonmatching version tokens do not consume v2a candidates", append(repeat("v1,AAAA", 8), signature), nil},
+		{"v3h tokens do not consume v2a candidates", append(repeat("v3h,AAAA", 8), signature), nil},
+		{"tokens without v2a prefix do not consume candidates", append(repeat("v2a", 8), signature), nil},
+	}
+	for _, tc := range testCases {
+		err := wh.Verify(defaultPayload, headersFor(strings.Join(tc.tokens, " ")))
+		if tc.expectedErr == nil && err != nil {
+			t.Errorf("%s: failed with err %s but shouldn't have", tc.name, err)
+		} else if tc.expectedErr != nil && !errors.Is(err, tc.expectedErr) {
+			t.Errorf("%s: expected %s, got %v", tc.name, tc.expectedErr, err)
+		}
+	}
+}
+
+func TestWebhookAsymmetricEncodedSignatureBoundaries(t *testing.T) {
+	signer := asymmetricSigner(t, asymmetricSecretKey)
+	wh, err := standardwebhooks.NewWebhookAsymmetric(asymmetricEndpointID, []string{asymmetricPublicKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	timestamp := time.Now()
+	signature := asymmetricSign(t, signer, asymmetricEndpointID, defaultMsgID, timestamp, defaultPayload)
+	body, ok := strings.CutPrefix(signature, "v2a,")
+	if !ok || len(body) != 88 {
+		t.Fatalf("unexpected v2a signature %q", signature)
+	}
+	headersFor := func(value string) http.Header {
+		return asymmetricHeaders(defaultMsgID, value, timestamp)
+	}
+
+	if err := wh.Verify(defaultPayload, headersFor(signature)); err != nil {
+		t.Fatalf("expected valid signature to verify, got %s", err)
+	}
+	for _, token := range []string{
+		"v2a," + body[:87],
+		"v2a," + body + "A",
+		"v2a," + body[:87] + "!",
+		"v2a," + body[:10] + "\r\n" + body[10:],
+		"v2a," + body[:10] + "\n" + body[10:],
+		"v2a," + body[:10] + "\r\n" + body[12:],
+		"v2a," + tweakBase64Padding(body),
+		"v2a," + body[:86] + "A=",
+		"v2a," + body + "=",
+	} {
+		if err := wh.Verify(defaultPayload, headersFor(token)); !errors.Is(err, standardwebhooks.ErrNoMatchingSignature) {
+			t.Errorf("token %q: expected %s, got %v", token[:min(16, len(token))], standardwebhooks.ErrNoMatchingSignature, err)
+		}
+	}
+}
+
+func TestWebhookAsymmetricCanonicalTimestampHeaders(t *testing.T) {
+	signer := asymmetricSigner(t, asymmetricSecretKey)
+	wh, err := standardwebhooks.NewWebhookAsymmetric(asymmetricEndpointID, []string{asymmetricPublicKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	timestamp := time.Unix(time.Now().Unix(), 0)
+	signature := asymmetricSign(t, signer, asymmetricEndpointID, defaultMsgID, timestamp, defaultPayload)
+	headersFor := func(timestampHeader string, signatureHeader string) http.Header {
+		header := http.Header{}
+		header.Set(standardwebhooks.HeaderWebhookID, defaultMsgID)
+		header.Set(standardwebhooks.HeaderWebhookTimestamp, timestampHeader)
+		header.Set(standardwebhooks.HeaderWebhookSignature, signatureHeader)
+		return header
+	}
+	value := fmt.Sprint(timestamp.Unix())
+	for _, malformed := range []string{
+		value + "abc",
+		value + " ",
+		" " + value,
+		value + ".5",
+		"+" + value,
+		"-" + value,
+		"0" + value,
+		"00",
+		"01",
+	} {
+		headers := headersFor(malformed, signature)
+		if err := wh.Verify(defaultPayload, headers); !errors.Is(err, standardwebhooks.ErrInvalidHeaders) {
+			t.Errorf("timestamp %q: expected %s, got %v", malformed, standardwebhooks.ErrInvalidHeaders, err)
+		}
+		if err := wh.VerifyIgnoringTimestamp(defaultPayload, headers); !errors.Is(err, standardwebhooks.ErrInvalidHeaders) {
+			t.Errorf("timestamp %q ignoring tolerance: expected %s, got %v", malformed, standardwebhooks.ErrInvalidHeaders, err)
+		}
+	}
+
+	const maxSafeTimestamp = int64(9007199254740991)
+	const tooLargeTimestamp = int64(9007199254740992)
+	tooLargeSignature := asymmetricSign(t, signer, asymmetricEndpointID, defaultMsgID, time.Unix(tooLargeTimestamp, 0), defaultPayload)
+	headers := headersFor(fmt.Sprint(tooLargeTimestamp), tooLargeSignature)
+	if err := wh.Verify(defaultPayload, headers); !errors.Is(err, standardwebhooks.ErrInvalidHeaders) {
+		t.Errorf("too large timestamp: expected %s, got %v", standardwebhooks.ErrInvalidHeaders, err)
+	}
+	if err := wh.VerifyIgnoringTimestamp(defaultPayload, headers); !errors.Is(err, standardwebhooks.ErrInvalidHeaders) {
+		t.Errorf("too large timestamp ignoring tolerance: expected %s, got %v", standardwebhooks.ErrInvalidHeaders, err)
+	}
+
+	maxSignature := asymmetricSign(t, signer, asymmetricEndpointID, defaultMsgID, time.Unix(maxSafeTimestamp, 0), defaultPayload)
+	headers = headersFor(fmt.Sprint(maxSafeTimestamp), maxSignature)
+	if err := wh.Verify(defaultPayload, headers); !errors.Is(err, standardwebhooks.ErrMessageTooNew) {
+		t.Errorf("maximum timestamp: expected %s, got %v", standardwebhooks.ErrMessageTooNew, err)
+	}
+	if err := wh.VerifyIgnoringTimestamp(defaultPayload, headers); err != nil {
+		t.Errorf("maximum timestamp ignoring tolerance: expected nil, got %v", err)
+	}
+
+	zeroSignature := asymmetricSign(t, signer, asymmetricEndpointID, defaultMsgID, time.Unix(0, 0), defaultPayload)
+	headers = headersFor("0", zeroSignature)
+	if err := wh.Verify(defaultPayload, headers); !errors.Is(err, standardwebhooks.ErrMessageTooOld) {
+		t.Errorf("zero timestamp: expected %s, got %v", standardwebhooks.ErrMessageTooOld, err)
+	}
+	if err := wh.VerifyIgnoringTimestamp(defaultPayload, headers); err != nil {
+		t.Errorf("zero timestamp ignoring tolerance: expected nil, got %v", err)
 	}
 }

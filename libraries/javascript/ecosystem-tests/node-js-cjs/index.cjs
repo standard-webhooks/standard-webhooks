@@ -6,7 +6,10 @@ if (Webhook !== sw.Webhook || WebhookVerificationError !== sw.WebhookVerificatio
 }
 
 import("./shared/cases.mjs")
-  .then(({ runCases }) => runCases(sw))
+  .then(async ({ runCases, runAsyncCases }) => {
+    runCases(sw);
+    await runAsyncCases(sw);
+  })
   .catch((e) => {
     console.error(e);
     process.exit(1);
