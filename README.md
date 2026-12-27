@@ -60,6 +60,7 @@ Collection metadata: https://raw.githubusercontent.com/Holuwadamilare-gif/dragon
 Packages: https://raw.githubusercontent.com/Holuwadamilare-gif/dragon-city-nft/main/packages.json
 Item metadata: https://raw.githubusercontent.com/Holuwadamilare-gif/dragon-city-nft/main/assets/items/{edition}.json
 Item image: https://raw.githubusercontent.com/Holuwadamilare-gif/dragon-city-nft/main/assets/items/{edition}.png
+https://commons.wikimedia.org/wiki/File:Dragon_city.webp
 Attributes
 Rarity, Package, Dragon Color, Breath, Wings, Eyes, Horns, Background, City District, Aura, Power Level, and Generation. Full distributions are in attributes.json.
 
