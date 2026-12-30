@@ -1,0 +1,15 @@
+{
+  "description": "Bundled for Node.js: tsc with moduleResolution bundler, esbuild (CJS and ESM output) and webpack. The esbuild ESM bundle runs only the symmetric cases (see node-esbuild-esm-asymmetric)",
+  "node": true,
+  "requires": ["node"],
+  "packageManager": "npm",
+  "steps": [
+    ["npx", "tsc", "--noEmit"],
+    ["npx", "esbuild", "all.ts", "--bundle", "--platform=node", "--format=cjs", "--outfile=dist/esbuild.cjs"],
+    ["node", "dist/esbuild.cjs"],
+    ["npx", "esbuild", "symmetric.ts", "--bundle", "--platform=node", "--format=esm", "--outfile=dist/esbuild-symmetric.mjs"],
+    ["node", "dist/esbuild-symmetric.mjs"],
+    ["npx", "webpack", "--config", "webpack.config.cjs"],
+    ["node", "dist/webpack.cjs"]
+  ]
+}

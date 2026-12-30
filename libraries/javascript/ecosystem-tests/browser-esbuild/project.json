@@ -1,0 +1,12 @@
+{
+  "description": "Browser (Chromium), bundled with esbuild",
+  "node": false,
+  "requires": ["node"],
+  "packageManager": "npm",
+  "steps": [
+    ["npx", "playwright-core", "install", "chromium", "--only-shell"],
+    ["npx", "esbuild", "shared/browser-entry.mjs", "--bundle", "--platform=browser", "--format=esm", "--outfile=dist/bundle.js"],
+    ["cp", "public/index.html", "dist/index.html"],
+    ["node", "shared/browser.mjs", "dist"]
+  ]
+}

@@ -1,0 +1,1 @@
+{"name":"ecosystem-tests-browser-esbuild","private":true,"type":"module","devDependencies":{"esbuild":"0.28.2","playwright-core":"1.65.2"}}

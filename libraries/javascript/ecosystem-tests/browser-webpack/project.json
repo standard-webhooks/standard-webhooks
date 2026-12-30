@@ -1,0 +1,12 @@
+{
+  "description": "Browser (Chromium), bundled with webpack 5 (no Node.js polyfills)",
+  "node": false,
+  "requires": ["node"],
+  "packageManager": "npm",
+  "steps": [
+    ["npx", "playwright-core", "install", "chromium", "--only-shell"],
+    ["npx", "webpack", "--config", "webpack.config.cjs"],
+    ["cp", "public/index.html", "dist/index.html"],
+    ["node", "shared/browser.mjs", "dist"]
+  ]
+}

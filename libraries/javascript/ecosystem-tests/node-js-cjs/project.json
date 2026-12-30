@@ -1,0 +1,7 @@
+{
+  "description": "Plain JavaScript, CommonJS require()",
+  "node": true,
+  "requires": ["node"],
+  "packageManager": "npm",
+  "steps": [["node", "index.cjs"]]
+}

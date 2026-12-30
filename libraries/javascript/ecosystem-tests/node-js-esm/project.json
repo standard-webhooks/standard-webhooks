@@ -1,0 +1,7 @@
+{
+  "description": "Plain JavaScript, ES modules importing the CommonJS package (named exports via cjs-module-lexer)",
+  "node": true,
+  "requires": ["node"],
+  "packageManager": "npm",
+  "steps": [["node", "index.mjs"]]
+}

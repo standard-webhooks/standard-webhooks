@@ -1,0 +1,10 @@
+{
+  "description": "esbuild ESM bundle for Node.js, asymmetric signatures",
+  "node": true,
+  "requires": ["node"],
+  "packageManager": "npm",
+  "steps": [
+    ["npx", "esbuild", "index.js", "--bundle", "--platform=node", "--format=esm", "--outfile=dist/index.mjs"],
+    ["node", "dist/index.mjs"]
+  ]
+}

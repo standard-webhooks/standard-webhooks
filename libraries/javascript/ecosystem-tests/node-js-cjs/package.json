@@ -1,0 +1,5 @@
+{
+  "name": "ecosystem-tests-node-js-cjs",
+  "private": true,
+  "type": "commonjs"
+}

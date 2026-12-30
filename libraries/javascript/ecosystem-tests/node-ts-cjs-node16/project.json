@@ -1,0 +1,7 @@
+{
+  "description": "TypeScript (latest), CommonJS, module node16, no DOM lib",
+  "node": true,
+  "requires": ["node"],
+  "packageManager": "npm",
+  "steps": [["npx", "tsc", "-p", "."], ["node", "index.js"]]
+}

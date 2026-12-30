@@ -1,0 +1,1 @@
+{"name":"ecosystem-tests-browser-vite","private":true,"type":"module","devDependencies":{"playwright-core":"1.65.2","vite":"8.4.1"}}

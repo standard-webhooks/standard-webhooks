@@ -3,6 +3,126 @@
 All notable changes to the Standard Webhooks specification and libraries are
 documented here.
 
+## 1.4.2
+
+A follow-up to 1.4.0 and 1.4.1, finishing the JavaScript library's support
+for asymmetric signatures (#398). JavaScript users should use 1.4.2 instead
+of 1.4.0 or 1.4.1. The other libraries are unchanged apart from the version.
+
+### JavaScript
+
+- Replaced `@stablelib/base64`, `@stablelib/ed25519` and `fast-sha256` with
+  current versions of `@noble/hashes`, `@noble/ed25519` and `@scure/base`.
+  They're bundled into the build, so the package no longer has any runtime
+  dependencies.
+  - Why: we were on old major versions of the stablelib packages (the
+    `@stablelib/ed25519` 1.x we used has a security advisory), and
+    `fast-sha256` hasn't had a release since 2020. The noble and scure
+    libraries are independently audited and actively maintained. They're
+    also widely used (`@noble/hashes` gets well over 100M weekly downloads),
+    and they have no dependencies of their own.
+- The package now ships both CommonJS and ESM builds, with an `exports` map.
+  The public API is unchanged, including the default export for
+  `import standardwebhooks from "standardwebhooks"`. Imports of files inside
+  the package (e.g. `standardwebhooks/dist/index.js`) are no longer allowed:
+  import from `standardwebhooks`.
+- Asymmetric signatures now work in esbuild ESM bundles for Node, which 1.4.1
+  only fixed for symmetric signatures. (#398)
+- Bundlers now leave ed25519 out for apps that only use `Webhook`. A
+  `Webhook`-only esbuild bundle went from 13.7 kB to 5.5 kB gzipped.
+- Asymmetric signatures are now verified with strict RFC 8032 rules:
+  signatures and public keys must be canonically encoded, and small-order
+  public keys are rejected. This fixes the signature malleability in
+  `@stablelib/ed25519` 1.x (GHSA-x3ff-w252-2g7j). Signatures from any
+  standard ed25519 signer (e.g. a KMS, OpenSSL, Go or libsodium) verify as
+  before.
+- base64 decoding is now strict: encodings with non-zero padding bits or stray
+  trailing characters are rejected.
+- Surrounding whitespace is now trimmed from secrets and keys (`whsec_...`,
+  `whpk_...`, `whsk_...`), e.g. a trailing newline when they're read from a
+  file.
+- The build now targets ES2022 (Node 16.11+ and current browsers) instead of
+  ES6.
+
+## 1.4.1
+
+### JavaScript
+
+- Fix esbuild ESM bundles for Node crashing at load with `Dynamic require of
+  "crypto" is not supported`. `@stablelib/ed25519` is now loaded on first use
+  of asymmetric signatures, rather than when the package loads. Asymmetric
+  signatures still don't work in such bundles. (#398)
+
+## 1.4.0
+
+### Specification
+
+- New asymmetric signature scheme, `v2a`, replacing `v1a` (now deprecated).
+  (#372)
+  - The signature is pure ed25519 over the SHA-256 hash of the signed
+    content, instead of over the full content. This lets the private key be
+    held in a KMS or an HSM, most of which limit the size of the message they
+    sign (e.g. AWS KMS caps it at 4096 bytes).
+  - The signed content now includes a producer-assigned endpoint ID:
+    `endpoint_id.msg_id.timestamp.payload`. Key pairs can therefore be shared
+    across endpoints without a webhook sent to one endpoint being replayable
+    to another. Using one key pair per environment is recommended.
+- [Webhook endpoint verification](spec/extensions/endpoint-verification.md):
+  for asymmetric keys, the endpoint key is now the public key followed by `.`
+  and the endpoint ID, and the response is prefixed with `v2a` instead of
+  `v1a`. (#372)
+
+### All libraries
+
+- Added support for asymmetric (`v2a`) signatures. (#372)
+  - `WebhookAsymmetric` (`StandardWebhooks.Asymmetric` in Elixir) is created
+    with the endpoint ID and a list of trusted public keys (`whpk_...`).
+    `verify` accepts a webhook signed by any of the keys, so consumers rotate
+    keys by adding the new one to the list.
+  - It also responds to endpoint verification (using the first key), and
+    verifies the response for producers (accepting any of the keys).
+  - Producers that hold the private key in a KMS or an HSM can build the hash
+    to sign and format the resulting signature and public key with the
+    helpers on `WebhookAsymmetric`. Producers that hold the private key
+    themselves (`whsk_...`) can use `WebhookAsymmetricSigner`
+    (`StandardWebhooks.AsymmetricSigner` in Elixir).
+  - See each library's README for usage.
+
+### C#
+
+- Added span overloads, `Verify(ReadOnlySpan<char>, Func<string?, string?>)`
+  and `Sign(ReadOnlySpan<char>, DateTimeOffset, ReadOnlySpan<char>)`, which
+  don't copy the payload. The headers provider is called with each header
+  name, so e.g. `headers.Get` can be passed. `Verify` and `Sign` now use a
+  small, fixed amount of memory regardless of the payload size, including
+  through the existing `string` overloads, which forward to the new ones. (#393)
+- New dependencies: `BouncyCastle.Cryptography` (for asymmetric signatures,
+  #372) and `System.Memory` (for the span types, #393).
+
+### Java
+
+- New dependency: `bcprov-jdk18on`, for asymmetric signatures. (#372)
+
+### JavaScript
+
+- New dependency: `@stablelib/ed25519`, for asymmetric signatures. (#372)
+
+### PHP
+
+- Now requires the `sodium` extension (`ext-sodium`), for asymmetric
+  signatures. It's bundled with PHP since 7.2, but some distributions package
+  it separately. (#372)
+
+### Python
+
+- Asymmetric signatures require the `cryptography` package, available as the
+  optional `asymmetric` extra: `pip install 'standardwebhooks[asymmetric]'`.
+  The library still has no required dependencies. (#372)
+
+### Rust
+
+- New dependency: `ed25519-dalek`, for asymmetric signatures. (#372)
+
 ## 1.3.0
 
 Starting with this release, all libraries share one version number and are

@@ -1,0 +1,9 @@
+{
+  "name": "ecosystem-tests-node-ts5.0-cjs",
+  "private": true,
+  "type": "commonjs",
+  "devDependencies": {
+    "@types/node": "20.19.43",
+    "typescript": "5.0.4"
+  }
+}

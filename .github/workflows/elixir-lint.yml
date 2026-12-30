@@ -15,10 +15,10 @@ jobs:
       MIX_ENV: test
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
       - name: Setup Elixir
-        uses: erlef/setup-beam@v1
+        uses: erlef/setup-beam@v1.24.1
         with:
           version-type: strict
           version-file: libraries/elixir/.tool-versions

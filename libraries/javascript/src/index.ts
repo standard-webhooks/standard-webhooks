@@ -1,9 +1,13 @@
-import * as base64 from "@stablelib/base64";
-import * as ed25519 from "@stablelib/ed25519";
-import * as sha256 from "fast-sha256";
+import * as ed25519 from "@noble/ed25519";
+import { hmac } from "@noble/hashes/hmac.js";
+import { sha256, sha512 } from "@noble/hashes/sha2.js";
+import { base64 } from "@scure/base";
 import { timingSafeEqual } from "./timing_safe_equal";
 
 const WEBHOOK_TOLERANCE_IN_SECONDS = 5 * 60; // 5 minutes
+const ED25519_PUBLIC_KEY_LENGTH = 32;
+const ED25519_SEED_LENGTH = 32;
+const ED25519_SIGNATURE_LENGTH = 64;
 // DER prefix of an ed25519 SubjectPublicKeyInfo, followed by the raw 32 byte key
 const ED25519_SPKI_PREFIX = Uint8Array.of(
   0x30,
@@ -19,6 +23,19 @@ const ED25519_SPKI_PREFIX = Uint8Array.of(
   0x21,
   0x00
 );
+
+/** `@noble/ed25519`, set up for its synchronous API, which needs a SHA-512 implementation.
+ *
+ * It's set up on first use rather than when this module loads, so the module has no side
+ * effects and bundlers can drop ed25519 and SHA-512 for anyone who only uses `Webhook`. The
+ * library is bundled into this package's build, so this doesn't touch anyone else's copy.
+ */
+function ed(): typeof ed25519 {
+  if (ed25519.hashes.sha512 === undefined) {
+    ed25519.hashes.sha512 = sha512;
+  }
+  return ed25519;
+}
 
 class ExtendableError extends Error {
   constructor(message: any) {
@@ -145,9 +162,9 @@ function challengeResponse(
   identifier: string
 ): string {
   const encoder = new TextEncoder();
-  const verificationKey = sha256.hmac(endpointKey, encoder.encode("wev-v1"));
+  const verificationKey = hmac(sha256, endpointKey, encoder.encode("wev-v1"));
   const signature = base64.encode(
-    sha256.hmac(verificationKey, encoder.encode(challenge))
+    hmac(sha256, verificationKey, encoder.encode(challenge))
   );
   return `${identifier},${signature}`;
 }
@@ -167,6 +184,9 @@ export class Webhook {
       if (typeof secret !== "string") {
         throw new Error("Expected secret to be of type string");
       }
+      // Surrounding whitespace isn't part of the secret, e.g. a trailing newline when it's
+      // read from a file.
+      secret = secret.trim();
       if (secret.startsWith(Webhook.prefix)) {
         secret = secret.substring(Webhook.prefix.length);
       }
@@ -220,7 +240,7 @@ export class Webhook {
     const timestampNumber = Math.floor(timestamp.getTime() / 1000);
     const prefix = new TextEncoder().encode(`${msgId}.${timestampNumber}.`);
     const toSign = concatBytes(prefix, bytes);
-    const expectedSignature = base64.encode(sha256.hmac(this.key, toSign));
+    const expectedSignature = base64.encode(hmac(sha256, this.key, toSign));
     return `v1,${expectedSignature}`;
   }
 
@@ -279,13 +299,14 @@ export class WebhookAsymmetric {
       if (typeof publicKey !== "string") {
         throw new Error("Expected public key to be of type string");
       }
+      publicKey = publicKey.trim();
       if (!publicKey.startsWith(WebhookAsymmetric.prefix)) {
         throw new Error(`Public key must start with "${WebhookAsymmetric.prefix}".`);
       }
       const key = base64.decode(publicKey.substring(WebhookAsymmetric.prefix.length));
-      if (key.length !== ed25519.PUBLIC_KEY_LENGTH) {
+      if (key.length !== ED25519_PUBLIC_KEY_LENGTH) {
         throw new Error(
-          `Public key must be ${ed25519.PUBLIC_KEY_LENGTH} bytes, got ${key.length}.`
+          `Public key must be ${ED25519_PUBLIC_KEY_LENGTH} bytes, got ${key.length}.`
         );
       }
       return key;
@@ -313,7 +334,7 @@ export class WebhookAsymmetric {
     const bytes = payloadBytes(payload);
     const timestampNumber = Math.floor(timestamp.getTime() / 1000);
     const prefix = new TextEncoder().encode(`${endpointId}.${msgId}.${timestampNumber}.`);
-    return sha256.hash(concatBytes(prefix, bytes));
+    return sha256(concatBytes(prefix, bytes));
   }
 
   /** Format a raw 64 byte ed25519 signature for the `webhook-signature` header
@@ -322,9 +343,9 @@ export class WebhookAsymmetric {
   public static formatSignature(signature: Uint8Array): string {
     if (
       !(ArrayBuffer.isView(signature) && signature.BYTES_PER_ELEMENT === 1) ||
-      signature.byteLength !== ed25519.SIGNATURE_LENGTH
+      signature.byteLength !== ED25519_SIGNATURE_LENGTH
     ) {
-      throw new Error(`Signature must be ${ed25519.SIGNATURE_LENGTH} bytes.`);
+      throw new Error(`Signature must be ${ED25519_SIGNATURE_LENGTH} bytes.`);
     }
     return `v2a,${base64.encode(signature)}`;
   }
@@ -343,14 +364,14 @@ export class WebhookAsymmetric {
       publicKey.byteOffset,
       publicKey.byteLength
     );
-    if (raw.byteLength === ED25519_SPKI_PREFIX.length + ed25519.PUBLIC_KEY_LENGTH) {
+    if (raw.byteLength === ED25519_SPKI_PREFIX.length + ED25519_PUBLIC_KEY_LENGTH) {
       if (!ED25519_SPKI_PREFIX.every((b, i) => raw[i] === b)) {
         throw new Error("Public key is not an ed25519 SubjectPublicKeyInfo.");
       }
       raw = raw.subarray(ED25519_SPKI_PREFIX.length);
     }
-    if (raw.byteLength !== ed25519.PUBLIC_KEY_LENGTH) {
-      throw new Error(`Public key must be ${ed25519.PUBLIC_KEY_LENGTH} bytes.`);
+    if (raw.byteLength !== ED25519_PUBLIC_KEY_LENGTH) {
+      throw new Error(`Public key must be ${ED25519_PUBLIC_KEY_LENGTH} bytes.`);
     }
     return `whpk_${base64.encode(raw)}`;
   }
@@ -391,11 +412,14 @@ export class WebhookAsymmetric {
       } catch {
         return false;
       }
-      if (signature.length !== ed25519.SIGNATURE_LENGTH) {
+      if (signature.length !== ED25519_SIGNATURE_LENGTH) {
         return false;
       }
       return this.publicKeys.some((publicKey) =>
-        ed25519.verify(publicKey, digest, signature)
+        // zip215: false for strict RFC 8032 verification: canonical encodings only, and no
+        // small-order public keys. noble's default (ZIP215) accepts any signature for a
+        // small-order public key.
+        ed().verify(signature, digest, publicKey, { zip215: false })
       );
     });
     if (!found) {
@@ -456,7 +480,7 @@ export class WebhookAsymmetric {
  */
 export class WebhookAsymmetricSigner {
   private static prefix = "whsk_";
-  private readonly secretKey: Uint8Array;
+  private readonly seed: Uint8Array;
   private readonly publicKeyBytes: Uint8Array;
 
   /**
@@ -467,20 +491,20 @@ export class WebhookAsymmetricSigner {
     if (typeof secretKey !== "string") {
       throw new Error("Expected secret key to be of type string");
     }
+    secretKey = secretKey.trim();
     if (!secretKey.startsWith(WebhookAsymmetricSigner.prefix)) {
       throw new Error(`Secret key must start with "${WebhookAsymmetricSigner.prefix}".`);
     }
     const seed = base64.decode(
       secretKey.substring(WebhookAsymmetricSigner.prefix.length)
     );
-    if (seed.length !== ed25519.SEED_LENGTH) {
+    if (seed.length !== ED25519_SEED_LENGTH) {
       throw new Error(
-        `Secret key must be ${ed25519.SEED_LENGTH} bytes, got ${seed.length}.`
+        `Secret key must be ${ED25519_SEED_LENGTH} bytes, got ${seed.length}.`
       );
     }
-    const keyPair = ed25519.generateKeyPairFromSeed(seed);
-    this.secretKey = keyPair.secretKey;
-    this.publicKeyBytes = keyPair.publicKey;
+    this.seed = seed;
+    this.publicKeyBytes = ed().getPublicKey(seed);
   }
 
   /** Sign `payload` sent to the given endpoint, with the given message id and timestamp.
@@ -502,7 +526,7 @@ export class WebhookAsymmetricSigner {
       timestamp,
       payload
     );
-    return WebhookAsymmetric.formatSignature(ed25519.sign(this.secretKey, digest));
+    return WebhookAsymmetric.formatSignature(ed().sign(digest, this.seed));
   }
 
   /** The public key (`whpk_...`) matching the secret key, to share with consumers. */
@@ -510,3 +534,12 @@ export class WebhookAsymmetricSigner {
     return WebhookAsymmetric.formatPublicKey(this.publicKeyBytes);
   }
 }
+
+/** The default export, for `import standardwebhooks from "standardwebhooks"`, which worked
+ * while the package was CommonJS only. Prefer the named exports. */
+export default {
+  Webhook,
+  WebhookAsymmetric,
+  WebhookAsymmetricSigner,
+  WebhookVerificationError,
+};

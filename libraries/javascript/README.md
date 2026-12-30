@@ -103,3 +103,10 @@ Simply run:
 ```sh
 npm test
 ```
+
+# License
+
+MIT. The package bundles [`@noble/hashes`](https://github.com/paulmillr/noble-hashes),
+[`@noble/ed25519`](https://github.com/paulmillr/noble-ed25519) and
+[`@scure/base`](https://github.com/paulmillr/scure-base), also MIT: their licenses are in
+`dist/THIRD_PARTY_LICENSES`.

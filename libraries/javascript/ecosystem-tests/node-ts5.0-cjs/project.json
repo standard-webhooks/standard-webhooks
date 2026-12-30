@@ -1,0 +1,7 @@
+{
+  "description": "TypeScript 5.0, CommonJS, moduleResolution node10",
+  "node": true,
+  "requires": ["node"],
+  "packageManager": "npm",
+  "steps": [["npx", "tsc", "-p", "."], ["node", "index.js"]]
+}
