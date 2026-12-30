@@ -1,4 +1,12 @@
 import * as sw from "standardwebhooks";
-import { runCases } from "./shared/cases.mjs";
+import { runAsyncCases, runCases } from "./shared/cases.mjs";
 
-runCases(sw);
+async function main(): Promise<void> {
+  runCases(sw);
+  await runAsyncCases(sw);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

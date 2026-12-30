@@ -45,6 +45,7 @@
     "@biomejs/biome": "2.5.11",
     "@noble/ed25519": "^3.2.0",
     "@noble/hashes": "^2.4.0",
+    "@noble/post-quantum": "0.8.1",
     "@scure/base": "^2.4.0",
     "@types/node": "^26.1.0",
     "esbuild": "^0.28.2",

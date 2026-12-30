@@ -24,17 +24,28 @@ const (
 	verificationKeyLabel string = "wev-v1"
 )
 
+const (
+	maxSignatureHeaderBytes = 32768
+	maxSignatureTokens      = 32
+	maxSignatureCandidates  = 8
+)
+
 var base64enc = base64.StdEncoding
+
+var base64Strict = base64.StdEncoding.Strict()
 
 var tolerance time.Duration = 5 * time.Minute
 
 var (
-	ErrRequiredHeaders     = errors.New("missing required headers")
-	ErrInvalidHeaders      = errors.New("invalid signature headers")
-	ErrNoMatchingSignature = errors.New("no matching signature found")
-	ErrMessageTooOld       = errors.New("message timestamp too old")
-	ErrMessageTooNew       = errors.New("message timestamp too new")
-	ErrEmptySecret         = errors.New("webhook secret may not be empty")
+	ErrRequiredHeaders         = errors.New("missing required headers")
+	ErrInvalidHeaders          = errors.New("invalid signature headers")
+	ErrNoMatchingSignature     = errors.New("no matching signature found")
+	ErrMessageTooOld           = errors.New("message timestamp too old")
+	ErrMessageTooNew           = errors.New("message timestamp too new")
+	ErrEmptySecret             = errors.New("webhook secret may not be empty")
+	ErrSignatureHeaderTooLarge = errors.New("signature header too large")
+	ErrTooManySignatures       = errors.New("too many signatures in header")
+	ErrMlDsaUnsupported        = errors.New("ML-DSA is unsupported on this Go version. Use Go 1.27 or later")
 )
 
 type Webhook struct {
@@ -90,12 +101,25 @@ func (wh *Webhook) verify(payload []byte, headers http.Header, enforceTolerance 
 		return err
 	}
 
+	tokens, err := signatureTokens(msgSignature)
+	if err != nil {
+		return fmt.Errorf("unable to verify payload, err: %w", err)
+	}
+
 	expectedSignature, err := wh.Sign(msgId, timestamp, payload)
 	if err != nil {
 		return fmt.Errorf("unable to verify payload, err: %w", err)
 	}
 
-	for _, versionedSignature := range strings.Split(msgSignature, " ") {
+	candidates := 0
+	for _, versionedSignature := range tokens {
+		if !strings.HasPrefix(versionedSignature, "v1,") {
+			continue
+		}
+		if candidates >= maxSignatureCandidates {
+			break
+		}
+		candidates++
 		if hmac.Equal([]byte(versionedSignature), []byte(expectedSignature)) {
 			return nil
 		}
@@ -182,18 +206,62 @@ func parseVerifyHeaders(headers http.Header, enforceTolerance bool) (msgId strin
 	return msgId, msgSignature, timestamp, nil
 }
 
+func signatureTokens(msgSignature string) ([]string, error) {
+	if len(msgSignature) > maxSignatureHeaderBytes {
+		return nil, ErrSignatureHeaderTooLarge
+	}
+	tokens := strings.SplitN(msgSignature, " ", maxSignatureTokens+1)
+	if len(tokens) > maxSignatureTokens {
+		return nil, ErrTooManySignatures
+	}
+	return tokens, nil
+}
+
+// decodeStrictBase64 rejects CR/LF and non-canonical encodings.
+func decodeStrictBase64(value string) ([]byte, error) {
+	if strings.ContainsAny(value, "\r\n") {
+		return nil, errors.New("invalid base64 encoding")
+	}
+	return base64Strict.DecodeString(value)
+}
+
+const maxSafeTimestamp int64 = 9007199254740991
+
 func parseTimestampHeader(timestampHeader string) (time.Time, error) {
+	if !isCanonicalUnsignedInteger(timestampHeader) {
+		return time.Time{}, fmt.Errorf("unable to parse timestamp header, err: %w", ErrInvalidHeaders)
+	}
 	timeInt, err := strconv.ParseInt(timestampHeader, 10, 64)
-	if err != nil {
-		return time.Time{}, fmt.Errorf("unable to parse timestamp header, err: %w", errors.Join(err, ErrInvalidHeaders))
+	if err != nil || timeInt > maxSafeTimestamp {
+		return time.Time{}, fmt.Errorf("unable to parse timestamp header, err: %w", ErrInvalidHeaders)
 	}
 	timestamp := time.Unix(timeInt, 0)
 	return timestamp, nil
 }
 
-func verifyTimestamp(timestamp time.Time) error {
-	now := time.Now()
+func isCanonicalUnsignedInteger(value string) bool {
+	if len(value) == 0 {
+		return false
+	}
+	if value == "0" {
+		return true
+	}
+	if value[0] < '1' || value[0] > '9' {
+		return false
+	}
+	for i := 1; i < len(value); i++ {
+		if value[i] < '0' || value[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
 
+func verifyTimestamp(timestamp time.Time) error {
+	return verifyTimestampAt(timestamp, time.Now())
+}
+
+func verifyTimestampAt(timestamp time.Time, now time.Time) error {
 	if now.Sub(timestamp) > tolerance {
 		return ErrMessageTooOld
 	}

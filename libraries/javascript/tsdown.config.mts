@@ -25,7 +25,11 @@ export default defineConfig({
   // (e.g. `Point.BASE = G`) would keep it in every bundle.
   outputOptions: {
     codeSplitting: {
-      groups: [{ name: "ed25519", test: /[\\/]@noble[\\/]ed25519[\\/]/ }],
+      groups: [
+        { name: "ed25519", test: /[\\/]@noble[\\/]ed25519[\\/]/ },
+        { name: "hashes", test: /[\\/]@noble[\\/]hashes[\\/]/ },
+        { name: "ml-dsa", test: /[\\/]@noble[\\/]post-quantum[\\/]/ },
+      ],
     },
   },
   sourcemap: true,

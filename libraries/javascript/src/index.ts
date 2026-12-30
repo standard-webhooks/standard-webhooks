@@ -2,12 +2,34 @@ import * as ed25519 from "@noble/ed25519";
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256, sha512 } from "@noble/hashes/sha2.js";
 import { base64 } from "@scure/base";
+import {
+  MLDSA_PUBLIC_KEY_LENGTH,
+  MLDSA_PUBLIC_KEY_PREFIX,
+  MLDSA_SECRET_KEY_PREFIX,
+  MLDSA_SEED_LENGTH,
+  MLDSA_SIGNATURE_BASE64_LENGTH,
+  MLDSA_SIGNATURE_LENGTH,
+  MLDSA_SIGNATURE_PREFIX,
+  type MlDsaProvider,
+  nativeMlDsaPublicKey,
+  nativeMlDsaSign,
+  type PortableKeyPair,
+  portableMlDsaKeyPair,
+  portableMlDsaSign,
+  resolveMlDsaProvider,
+  verifyMlDsa,
+} from "./mldsa";
 import { timingSafeEqual } from "./timing_safe_equal";
 
 const WEBHOOK_TOLERANCE_IN_SECONDS = 5 * 60; // 5 minutes
 const ED25519_PUBLIC_KEY_LENGTH = 32;
 const ED25519_SEED_LENGTH = 32;
 const ED25519_SIGNATURE_LENGTH = 64;
+const ED25519_SIGNATURE_BASE64_LENGTH = 88;
+const MAX_SIGNATURE_HEADER_BYTES = 32768;
+const MAX_SIGNATURE_TOKENS = 32;
+const MAX_SIGNATURE_CANDIDATES = 8;
+const UTF8_ENCODER = new TextEncoder();
 // DER prefix of an ed25519 SubjectPublicKeyInfo, followed by the raw 32 byte key
 const ED25519_SPKI_PREFIX = Uint8Array.of(
   0x30,
@@ -72,7 +94,7 @@ export interface VerifyOptions {
 /** The payload as signed: the body bytes exactly as received. A string is encoded as UTF-8. */
 function payloadBytes(payload: string | Uint8Array): Uint8Array {
   if (typeof payload === "string") {
-    return new TextEncoder().encode(payload);
+    return UTF8_ENCODER.encode(payload);
   }
   // `ArrayBuffer.isView` rather than `instanceof Uint8Array`, so a Buffer or Uint8Array from
   // another realm (e.g. a test runner's VM context) is still accepted. Only byte views: a
@@ -106,8 +128,11 @@ function parseHeaders(
 
 function verifyTimestamp(timestampHeader: string): Date {
   const now = Math.floor(Date.now() / 1000);
-  const timestamp = parseInt(timestampHeader, 10);
-  if (Number.isNaN(timestamp)) {
+  if (!/^(0|[1-9][0-9]*)$/.test(timestampHeader)) {
+    throw new WebhookVerificationError("Invalid Signature Headers");
+  }
+  const timestamp = Number(timestampHeader);
+  if (!Number.isSafeInteger(timestamp)) {
     throw new WebhookVerificationError("Invalid Signature Headers");
   }
 
@@ -118,6 +143,23 @@ function verifyTimestamp(timestampHeader: string): Date {
     throw new WebhookVerificationError("Message timestamp too new");
   }
   return new Date(timestamp * 1000);
+}
+
+/** Return the space-delimited signature tokens, after the shared header limits. */
+function signatureTokens(msgSignature: string): string[] {
+  // Reject on JS length first so a huge header does not allocate a copy for the byte count.
+  // Then count UTF-8 bytes so a multibyte header cannot pass a character-count limit.
+  if (
+    msgSignature.length > MAX_SIGNATURE_HEADER_BYTES ||
+    UTF8_ENCODER.encode(msgSignature).byteLength > MAX_SIGNATURE_HEADER_BYTES
+  ) {
+    throw new WebhookVerificationError("Signature header too large");
+  }
+  const tokens = msgSignature.split(" ");
+  if (tokens.length > MAX_SIGNATURE_TOKENS) {
+    throw new WebhookVerificationError("Too many signatures in header");
+  }
+  return tokens;
 }
 
 /** The return value of `verify` after successful verification. */
@@ -155,16 +197,52 @@ function validateEndpointId(endpointId: string): void {
   }
 }
 
+/** The unhashed asymmetric signed content: `endpoint_id.msg_id.timestamp.payload`. */
+function signedContentBytes(
+  endpointId: string,
+  msgId: string,
+  timestamp: Date,
+  payload: string | Uint8Array
+): Uint8Array {
+  validateEndpointId(endpointId);
+  const bytes = payloadBytes(payload);
+  const timestampNumber = Math.floor(timestamp.getTime() / 1000);
+  const prefix = UTF8_ENCODER.encode(`${endpointId}.${msgId}.${timestampNumber}.`);
+  return concatBytes(prefix, bytes);
+}
+
+function validateProvider(provider: MlDsaProvider | undefined): MlDsaProvider {
+  const value = provider ?? "auto";
+  if (value !== "auto" && value !== "native" && value !== "portable") {
+    throw new Error('Provider must be "auto", "native", or "portable".');
+  }
+  return value;
+}
+
+function decodeKey(value: unknown, prefix: string, length: number, label: string) {
+  if (typeof value !== "string") {
+    throw new Error(`Expected ${label} to be of type string`);
+  }
+  const trimmed = value.trim();
+  if (!trimmed.startsWith(prefix)) {
+    throw new Error(`${label} must start with "${prefix}".`);
+  }
+  const bytes = base64.decode(trimmed.substring(prefix.length));
+  if (bytes.length !== length) {
+    throw new Error(`${label} must be ${length} bytes, got ${bytes.length}.`);
+  }
+  return bytes;
+}
+
 /** The response to an endpoint verification challenge, for the given endpoint key. */
 function challengeResponse(
   endpointKey: Uint8Array,
   challenge: string,
   identifier: string
 ): string {
-  const encoder = new TextEncoder();
-  const verificationKey = hmac(sha256, endpointKey, encoder.encode("wev-v1"));
+  const verificationKey = hmac(sha256, endpointKey, UTF8_ENCODER.encode("wev-v1"));
   const signature = base64.encode(
-    hmac(sha256, verificationKey, encoder.encode(challenge))
+    hmac(sha256, verificationKey, UTF8_ENCODER.encode(challenge))
   );
   return `${identifier},${signature}`;
 }
@@ -213,21 +291,26 @@ export class Webhook {
     options?: VerifyOptions
   ): unknown {
     const { msgId, msgSignature, timestamp } = parseHeaders(headers);
+    const passedSignatures = signatureTokens(msgSignature);
 
     const bytes = payloadBytes(payload);
-    const encoder = new globalThis.TextEncoder();
+    const encoder = UTF8_ENCODER;
     const expectedSignature = encoder.encode(this.sign(msgId, timestamp, bytes));
 
-    const passedSignatures = msgSignature.split(" ");
-    if (
-      !passedSignatures.some((versionedSignature) =>
-        timingSafeEqual(encoder.encode(versionedSignature), expectedSignature)
-      )
-    ) {
-      throw new WebhookVerificationError("No matching signature found");
+    let candidates = 0;
+    for (const versionedSignature of passedSignatures) {
+      if (!versionedSignature.startsWith("v1,")) {
+        continue;
+      }
+      if (candidates >= MAX_SIGNATURE_CANDIDATES) {
+        break;
+      }
+      candidates++;
+      if (timingSafeEqual(encoder.encode(versionedSignature), expectedSignature)) {
+        return parsePayload(payload, bytes, options);
+      }
     }
-
-    return parsePayload(payload, bytes, options);
+    throw new WebhookVerificationError("No matching signature found");
   }
 
   /** Sign `payload` for the given message id and timestamp.
@@ -238,7 +321,7 @@ export class Webhook {
   public sign(msgId: string, timestamp: Date, payload: string | Uint8Array): string {
     const bytes = payloadBytes(payload);
     const timestampNumber = Math.floor(timestamp.getTime() / 1000);
-    const prefix = new TextEncoder().encode(`${msgId}.${timestampNumber}.`);
+    const prefix = UTF8_ENCODER.encode(`${msgId}.${timestampNumber}.`);
     const toSign = concatBytes(prefix, bytes);
     const expectedSignature = base64.encode(hmac(sha256, this.key, toSign));
     return `v1,${expectedSignature}`;
@@ -264,7 +347,7 @@ export class Webhook {
       throw new WebhookVerificationError("Missing challenge response");
     }
 
-    const encoder = new globalThis.TextEncoder();
+    const encoder = UTF8_ENCODER;
     const expectedSignature = encoder.encode(
       this.endpointVerificationResponse(challenge)
     );
@@ -330,11 +413,7 @@ export class WebhookAsymmetric {
     timestamp: Date,
     payload: string | Uint8Array
   ): Uint8Array {
-    validateEndpointId(endpointId);
-    const bytes = payloadBytes(payload);
-    const timestampNumber = Math.floor(timestamp.getTime() / 1000);
-    const prefix = new TextEncoder().encode(`${endpointId}.${msgId}.${timestampNumber}.`);
-    return sha256(concatBytes(prefix, bytes));
+    return sha256(signedContentBytes(endpointId, msgId, timestamp, payload));
   }
 
   /** Format a raw 64 byte ed25519 signature for the `webhook-signature` header
@@ -393,6 +472,7 @@ export class WebhookAsymmetric {
     options?: VerifyOptions
   ): unknown {
     const { msgId, msgSignature, timestamp } = parseHeaders(headers);
+    const tokens = signatureTokens(msgSignature);
 
     const bytes = payloadBytes(payload);
     const digest = WebhookAsymmetric.signedContentHash(
@@ -402,31 +482,39 @@ export class WebhookAsymmetric {
       bytes
     );
 
-    const found = msgSignature.split(" ").some((versionedSignature) => {
+    let candidates = 0;
+    for (const versionedSignature of tokens) {
       if (!versionedSignature.startsWith("v2a,")) {
-        return false;
+        continue;
+      }
+      if (candidates >= MAX_SIGNATURE_CANDIDATES) {
+        break;
+      }
+      candidates++;
+      const body = versionedSignature.substring("v2a,".length);
+      if (body.length !== ED25519_SIGNATURE_BASE64_LENGTH) {
+        continue;
       }
       let signature: Uint8Array;
       try {
-        signature = base64.decode(versionedSignature.substring("v2a,".length));
+        signature = base64.decode(body);
       } catch {
-        return false;
+        continue;
       }
       if (signature.length !== ED25519_SIGNATURE_LENGTH) {
-        return false;
+        continue;
       }
-      return this.publicKeys.some((publicKey) =>
+      const verified = this.publicKeys.some((publicKey) =>
         // zip215: false for strict RFC 8032 verification: canonical encodings only, and no
         // small-order public keys. noble's default (ZIP215) accepts any signature for a
         // small-order public key.
         ed().verify(signature, digest, publicKey, { zip215: false })
       );
-    });
-    if (!found) {
-      throw new WebhookVerificationError("No matching signature found");
+      if (verified) {
+        return parsePayload(payload, bytes, options);
+      }
     }
-
-    return parsePayload(payload, bytes, options);
+    throw new WebhookVerificationError("No matching signature found");
   }
 
   /** Calculate the response to an endpoint verification challenge, using the first (newest)
@@ -451,7 +539,7 @@ export class WebhookAsymmetric {
       throw new WebhookVerificationError("Missing challenge response");
     }
 
-    const encoder = new globalThis.TextEncoder();
+    const encoder = UTF8_ENCODER;
     const passed = encoder.encode(header);
     for (const publicKey of this.publicKeys) {
       const expected = encoder.encode(this.challengeResponse(publicKey, challenge));
@@ -465,7 +553,7 @@ export class WebhookAsymmetric {
   private challengeResponse(publicKey: Uint8Array, challenge: string): string {
     const endpointKey = concatBytes(
       publicKey,
-      new TextEncoder().encode(`.${this.endpointId}`)
+      UTF8_ENCODER.encode(`.${this.endpointId}`)
     );
     return challengeResponse(endpointKey, challenge, "v2a");
   }
@@ -535,11 +623,174 @@ export class WebhookAsymmetricSigner {
   }
 }
 
+/** Options for the experimental ML-DSA-65 classes. */
+export interface WebhookMlDsaOptions {
+  /** `auto` selects native WebCrypto when it supports the fixed context. Default: `auto`. */
+  provider?: MlDsaProvider;
+}
+
+/** Experimental verifier for pure ML-DSA-65 (`v3h`) signatures.
+ *
+ * The signed content is `endpoint_id.msg_id.timestamp.payload` with the fixed UTF-8 context
+ * `standard-webhooks/v3h`. The API is asynchronous because the portable provider can use
+ * WebCrypto or a pure JavaScript implementation.
+ */
+export class WebhookMlDsa {
+  private readonly publicKeys: Uint8Array[];
+  private readonly endpointId: string;
+  private readonly provider: MlDsaProvider;
+
+  /**
+   * @param endpointId The endpoint ID the producer shared with you. Never take it from the
+   *     request.
+   * @param publicKeys The producer's trusted public keys (`whpqpk_...`). Any configured key is
+   *     accepted, so keys can be rotated by adding the new key to the list.
+   */
+  constructor(endpointId: string, publicKeys: string[], options?: WebhookMlDsaOptions) {
+    if (!Array.isArray(publicKeys) || publicKeys.length === 0) {
+      throw new Error("Public keys can't be empty.");
+    }
+    this.publicKeys = publicKeys.map((publicKey) =>
+      decodeKey(publicKey, MLDSA_PUBLIC_KEY_PREFIX, MLDSA_PUBLIC_KEY_LENGTH, "Public key")
+    );
+    validateEndpointId(endpointId);
+    this.endpointId = endpointId;
+    this.provider = validateProvider(options?.provider);
+  }
+
+  /** Verify the given webhook headers against the body bytes (payload).
+   *
+   * Pass the raw request body exactly as received. A `Buffer` or `Uint8Array` is verified
+   * byte for byte. A string is verified as its UTF-8 encoding.
+   *
+   * @returns After successful verification: if `options.jsonParse` is `true`, returns the
+   *     JSON-parsed input data; if `options.jsonParse` is `false`, returns `undefined`
+   * @throws `WebhookVerificationError` if a header is missing or invalid, the timestamp is
+   *     out of tolerance, or no matching `v3h` signature is found
+   */
+  public async verify(
+    payload: string | Uint8Array,
+    headers: WebhookUnbrandedRequiredHeaders | Record<string, string>,
+    options?: VerifyOptions
+  ): Promise<unknown> {
+    const { msgId, msgSignature, timestamp } = parseHeaders(headers);
+    const tokens = signatureTokens(msgSignature);
+    if (!tokens.some((token) => token.startsWith(MLDSA_SIGNATURE_PREFIX))) {
+      throw new WebhookVerificationError("No matching signature found");
+    }
+
+    const bytes = payloadBytes(payload);
+    const content = signedContentBytes(this.endpointId, msgId, timestamp, bytes);
+    const provider = await resolveMlDsaProvider(this.provider);
+    let candidates = 0;
+    for (const token of tokens) {
+      if (!token.startsWith(MLDSA_SIGNATURE_PREFIX)) {
+        continue;
+      }
+      if (candidates >= MAX_SIGNATURE_CANDIDATES) {
+        break;
+      }
+      candidates++;
+      const body = token.substring(MLDSA_SIGNATURE_PREFIX.length);
+      if (body.length !== MLDSA_SIGNATURE_BASE64_LENGTH) {
+        continue;
+      }
+      let signature: Uint8Array;
+      try {
+        signature = base64.decode(body);
+      } catch {
+        continue;
+      }
+      if (signature.length !== MLDSA_SIGNATURE_LENGTH) {
+        continue;
+      }
+      for (const publicKey of this.publicKeys) {
+        if (await verifyMlDsa(signature, content, publicKey, provider)) {
+          return parsePayload(payload, bytes, options);
+        }
+      }
+    }
+    throw new WebhookVerificationError("No matching signature found");
+  }
+}
+
+/** Experimental signer for pure ML-DSA-65 (`v3h`) signatures.
+ *
+ * A signer isn't tied to an endpoint: one key pair can serve all endpoints.
+ */
+export class WebhookMlDsaSigner {
+  private readonly seed: Uint8Array;
+  private readonly provider: MlDsaProvider;
+  private portableKeys?: PortableKeyPair;
+  private nativePublicKey?: Promise<Uint8Array>;
+
+  /**
+   * @param secretSeed The secret seed: `whpqsk_` followed by the base64 encoded 32 byte
+   *     ML-DSA-65 seed.
+   */
+  constructor(secretSeed: string, options?: WebhookMlDsaOptions) {
+    this.seed = decodeKey(
+      secretSeed,
+      MLDSA_SECRET_KEY_PREFIX,
+      MLDSA_SEED_LENGTH,
+      "Secret key"
+    );
+    this.provider = validateProvider(options?.provider);
+  }
+
+  private portableKeyPair(): PortableKeyPair {
+    this.portableKeys ??= portableMlDsaKeyPair(this.seed);
+    return this.portableKeys;
+  }
+
+  private deriveNativePublicKey(): Promise<Uint8Array> {
+    this.nativePublicKey ??= nativeMlDsaPublicKey(this.seed).catch((error) => {
+      this.nativePublicKey = undefined;
+      throw error;
+    });
+    return this.nativePublicKey;
+  }
+
+  /** Sign `payload` sent to the given endpoint, with the given message id and timestamp.
+   *
+   * A `Buffer` or `Uint8Array` payload is signed byte for byte. A string is signed as its
+   * UTF-8 encoding.
+   *
+   * @returns The signature for the `webhook-signature` header (`v3h,<base64 signature>`)
+   */
+  public async sign(
+    endpointId: string,
+    msgId: string,
+    timestamp: Date,
+    payload: string | Uint8Array
+  ): Promise<string> {
+    const content = signedContentBytes(endpointId, msgId, timestamp, payload);
+    const provider = await resolveMlDsaProvider(this.provider);
+    const signature =
+      provider === "native"
+        ? await nativeMlDsaSign(content, this.seed)
+        : portableMlDsaSign(content, this.portableKeyPair().secretKey);
+    return `${MLDSA_SIGNATURE_PREFIX}${base64.encode(signature)}`;
+  }
+
+  /** The public key (`whpqpk_...`) matching the secret seed, to share with consumers. */
+  public async publicKey(): Promise<string> {
+    const provider = await resolveMlDsaProvider(this.provider);
+    const publicKey =
+      provider === "native"
+        ? await this.deriveNativePublicKey()
+        : this.portableKeyPair().publicKey;
+    return `${MLDSA_PUBLIC_KEY_PREFIX}${base64.encode(publicKey)}`;
+  }
+}
+
 /** The default export, for `import standardwebhooks from "standardwebhooks"`, which worked
  * while the package was CommonJS only. Prefer the named exports. */
 export default {
   Webhook,
   WebhookAsymmetric,
   WebhookAsymmetricSigner,
+  WebhookMlDsa,
+  WebhookMlDsaSigner,
   WebhookVerificationError,
 };

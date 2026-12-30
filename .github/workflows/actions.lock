@@ -22,7 +22,7 @@ workflows:
     '.github/workflows/go-lint.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/setup-go@v7.1.0'
-        - 'golangci/golangci-lint-action@v6.5.2'
+        - 'golangci/golangci-lint-action@v9.3.0'
     '.github/workflows/go-release.yml':
         - 'actions/checkout@v7.0.1'
     '.github/workflows/java-lint.yml':
@@ -132,9 +132,9 @@ dependencies:
         commit: 'sha1-5fa07d19c267d19e29f4341f10fdf7f516375038'
         owner_id: 9919
         repo_id: 1217640442
-    'golangci/golangci-lint-action@v6.5.2':
-        ref: 'v6.5.2'
-        commit: 'sha1-55c2c1448f86e01eaae002a5a3a9624417608d84'
+    'golangci/golangci-lint-action@v9.3.0':
+        ref: 'v9.3.0'
+        commit: 'sha1-ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a'
         owner_id: 35628013
         repo_id: 232539879
     'nuget/login@v1.2.0':

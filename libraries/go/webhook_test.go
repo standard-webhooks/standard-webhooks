@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	standardwebhooks "github.com/standard-webhooks/standard-webhooks/libraries/go"
 )
@@ -308,5 +309,199 @@ func TestVerifyChallengeResponse(t *testing.T) {
 
 	if err := wh.VerifyEndpointVerificationResponse("wrong-challenge", header); !errors.Is(err, standardwebhooks.ErrNoMatchingSignature) {
 		t.Fatalf("expected %s, got %v", standardwebhooks.ErrNoMatchingSignature, err)
+	}
+}
+
+// tweakBase64Padding flips the lowest padding bit of a padded base64 string.
+func tweakBase64Padding(value string) string {
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+	index := len(value) - 1
+	for index >= 0 && value[index] == '=' {
+		index--
+	}
+	if index < 0 {
+		panic("no base64 data")
+	}
+	position := strings.IndexByte(alphabet, value[index])
+	if position < 0 {
+		panic("invalid base64 data")
+	}
+	return value[:index] + string(alphabet[position^1]) + value[index+1:]
+}
+
+func TestWebhookSignatureHeaderLimits(t *testing.T) {
+	wh, err := standardwebhooks.NewWebhook("whsec_" + defaultSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	timestamp := time.Now()
+	signature, err := wh.Sign(defaultMsgID, timestamp, defaultPayload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	headersFor := func(value string) http.Header {
+		header := http.Header{}
+		header.Set(standardwebhooks.HeaderWebhookID, defaultMsgID)
+		header.Set(standardwebhooks.HeaderWebhookTimestamp, fmt.Sprint(timestamp.Unix()))
+		header.Set(standardwebhooks.HeaderWebhookSignature, value)
+		return header
+	}
+
+	fillerLength := 32768 - len(signature) - 1
+	atLimit := signature + " v1," + strings.Repeat("A", fillerLength-3)
+	if len(atLimit) != 32768 {
+		t.Fatalf("header length %d != 32768", len(atLimit))
+	}
+	if err := wh.Verify(defaultPayload, headersFor(atLimit)); err != nil {
+		t.Fatalf("expected a 32768 byte header to verify, got %s", err)
+	}
+	if err := wh.Verify(defaultPayload, headersFor(atLimit+"A")); !errors.Is(err, standardwebhooks.ErrSignatureHeaderTooLarge) {
+		t.Fatalf("expected %s for a 32769 byte header, got %v", standardwebhooks.ErrSignatureHeaderTooLarge, err)
+	}
+
+	multibyte := signature + " v1," + strings.Repeat("é", 16400)
+	if len(multibyte) <= 32768 || utf8.RuneCountInString(multibyte) >= 32768 {
+		t.Fatalf("unexpected multibyte header length: %d bytes, %d runes", len(multibyte), utf8.RuneCountInString(multibyte))
+	}
+	if err := wh.Verify(defaultPayload, headersFor(multibyte)); !errors.Is(err, standardwebhooks.ErrSignatureHeaderTooLarge) {
+		t.Fatalf("expected %s for a multibyte header over 32768 bytes, got %v", standardwebhooks.ErrSignatureHeaderTooLarge, err)
+	}
+
+	accepted := signature
+	for i := 0; i < 31; i++ {
+		accepted += " v1,AAAA"
+	}
+	if err := wh.Verify(defaultPayload, headersFor(accepted)); err != nil {
+		t.Fatalf("expected 32 tokens to verify, got %s", err)
+	}
+	rejected := signature
+	for i := 0; i < 32; i++ {
+		rejected += " v1,AAAA"
+	}
+	if err := wh.Verify(defaultPayload, headersFor(rejected)); !errors.Is(err, standardwebhooks.ErrTooManySignatures) {
+		t.Fatalf("expected %s for 33 tokens, got %v", standardwebhooks.ErrTooManySignatures, err)
+	}
+}
+
+func TestWebhookSignatureCandidates(t *testing.T) {
+	wh, err := standardwebhooks.NewWebhook("whsec_" + defaultSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	timestamp := time.Now()
+	signature, err := wh.Sign(defaultMsgID, timestamp, defaultPayload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	headersFor := func(value string) http.Header {
+		header := http.Header{}
+		header.Set(standardwebhooks.HeaderWebhookID, defaultMsgID)
+		header.Set(standardwebhooks.HeaderWebhookTimestamp, fmt.Sprint(timestamp.Unix()))
+		header.Set(standardwebhooks.HeaderWebhookSignature, value)
+		return header
+	}
+	repeat := func(token string, count int) []string {
+		tokens := make([]string, count)
+		for i := range tokens {
+			tokens[i] = token
+		}
+		return tokens
+	}
+	bogus := "v1,AAAA"
+	testCases := []struct {
+		name        string
+		tokens      []string
+		expectedErr error
+	}{
+		{"seven malformed v1 candidates then valid", append(repeat(bogus, 7), signature), nil},
+		{"eight malformed v1 candidates consume valid", append(repeat(bogus, 8), signature), standardwebhooks.ErrNoMatchingSignature},
+		{"malformed v1 token with prefix counts", append(repeat(bogus, 7), "v1,not-base64!", signature), standardwebhooks.ErrNoMatchingSignature},
+		{"nonmatching version tokens do not consume v1 candidates", append(repeat("v2a,AAAA", 8), signature), nil},
+		{"tokens without v1 prefix do not consume candidates", append(repeat("v1", 8), signature), nil},
+	}
+	for _, tc := range testCases {
+		err := wh.Verify(defaultPayload, headersFor(strings.Join(tc.tokens, " ")))
+		if tc.expectedErr == nil && err != nil {
+			t.Errorf("%s: failed with err %s but shouldn't have", tc.name, err)
+		} else if tc.expectedErr != nil && !errors.Is(err, tc.expectedErr) {
+			t.Errorf("%s: expected %s, got %v", tc.name, tc.expectedErr, err)
+		}
+	}
+}
+
+func TestWebhookCanonicalTimestampHeaders(t *testing.T) {
+	wh, err := standardwebhooks.NewWebhook("whsec_" + defaultSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	timestamp := time.Unix(time.Now().Unix(), 0)
+	signature, err := wh.Sign(defaultMsgID, timestamp, defaultPayload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	headersFor := func(timestampHeader string, signatureHeader string) http.Header {
+		header := http.Header{}
+		header.Set(standardwebhooks.HeaderWebhookID, defaultMsgID)
+		header.Set(standardwebhooks.HeaderWebhookTimestamp, timestampHeader)
+		header.Set(standardwebhooks.HeaderWebhookSignature, signatureHeader)
+		return header
+	}
+	value := fmt.Sprint(timestamp.Unix())
+	for _, malformed := range []string{
+		value + "abc",
+		value + " ",
+		" " + value,
+		value + ".5",
+		"+" + value,
+		"-" + value,
+		"0" + value,
+		"00",
+		"01",
+	} {
+		headers := headersFor(malformed, signature)
+		if err := wh.Verify(defaultPayload, headers); !errors.Is(err, standardwebhooks.ErrInvalidHeaders) {
+			t.Errorf("timestamp %q: expected %s, got %v", malformed, standardwebhooks.ErrInvalidHeaders, err)
+		}
+		if err := wh.VerifyIgnoringTimestamp(defaultPayload, headers); !errors.Is(err, standardwebhooks.ErrInvalidHeaders) {
+			t.Errorf("timestamp %q ignoring tolerance: expected %s, got %v", malformed, standardwebhooks.ErrInvalidHeaders, err)
+		}
+	}
+
+	const maxSafeTimestamp = int64(9007199254740991)
+	const tooLargeTimestamp = int64(9007199254740992)
+	tooLargeSignature, err := wh.Sign(defaultMsgID, time.Unix(tooLargeTimestamp, 0), defaultPayload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	headers := headersFor(fmt.Sprint(tooLargeTimestamp), tooLargeSignature)
+	if err := wh.Verify(defaultPayload, headers); !errors.Is(err, standardwebhooks.ErrInvalidHeaders) {
+		t.Errorf("too large timestamp: expected %s, got %v", standardwebhooks.ErrInvalidHeaders, err)
+	}
+	if err := wh.VerifyIgnoringTimestamp(defaultPayload, headers); !errors.Is(err, standardwebhooks.ErrInvalidHeaders) {
+		t.Errorf("too large timestamp ignoring tolerance: expected %s, got %v", standardwebhooks.ErrInvalidHeaders, err)
+	}
+
+	maxSignature, err := wh.Sign(defaultMsgID, time.Unix(maxSafeTimestamp, 0), defaultPayload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	headers = headersFor(fmt.Sprint(maxSafeTimestamp), maxSignature)
+	if err := wh.Verify(defaultPayload, headers); !errors.Is(err, standardwebhooks.ErrMessageTooNew) {
+		t.Errorf("maximum timestamp: expected %s, got %v", standardwebhooks.ErrMessageTooNew, err)
+	}
+	if err := wh.VerifyIgnoringTimestamp(defaultPayload, headers); err != nil {
+		t.Errorf("maximum timestamp ignoring tolerance: expected nil, got %v", err)
+	}
+
+	zeroSignature, err := wh.Sign(defaultMsgID, time.Unix(0, 0), defaultPayload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	headers = headersFor("0", zeroSignature)
+	if err := wh.Verify(defaultPayload, headers); !errors.Is(err, standardwebhooks.ErrMessageTooOld) {
+		t.Errorf("zero timestamp: expected %s, got %v", standardwebhooks.ErrMessageTooOld, err)
+	}
+	if err := wh.VerifyIgnoringTimestamp(defaultPayload, headers); err != nil {
+		t.Errorf("zero timestamp ignoring tolerance: expected nil, got %v", err)
 	}
 }
