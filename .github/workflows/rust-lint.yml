@@ -6,10 +6,12 @@ on:
       - main
     paths:
       - "libraries/rust/**"
+      - "spec/test-vectors/**"
       - ".github/workflows/rust-lint.yml"
   pull_request:
     paths:
       - "libraries/rust/**"
+      - "spec/test-vectors/**"
       - ".github/workflows/rust-lint.yml"
 
 jobs:

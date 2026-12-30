@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - "libraries/ruby/**"
+      - "spec/test-vectors/**"
       - ".github/workflows/ruby-lint.yml"
 jobs:
   build:
@@ -25,4 +26,4 @@ jobs:
       - name: Build
         run: bundle exec rake build
       - name: Test
-        run: bundle exec rspec
+        run: bundle exec rspec -I lib
