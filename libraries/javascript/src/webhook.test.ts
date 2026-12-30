@@ -946,3 +946,59 @@ test("asymmetric verify rejects a non-canonical signature encoding", () => {
     WebhookVerificationError
   );
 });
+
+test("msg_id containing '.' is rejected on sign and verify to prevent delimiter ambiguity (#406)", () => {
+  const wh = new Webhook(defaultSecret);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const oldSec = nowSec - 600; // outside 5-minute replay tolerance
+
+  // Producer sign() rejects '.' in msgId
+  assert.throws(
+    () => wh.sign(`msg_1.${oldSec}`, new Date(nowSec * 1000), '{"amount":100}'),
+    Error
+  );
+  assert.throws(() => wh.sign("", new Date(nowSec * 1000), '{"amount":100}'), Error);
+
+  // Symmetric verify() rejects delimiter-shifted replay where an expired message's
+  // signature is re-presented with the old timestamp moved into webhook-id
+  const originalPayload = `${nowSec}.{"amount":100}`;
+  const validOldSig = wh.sign("msg_1", new Date(oldSec * 1000), originalPayload);
+  assert.throws(
+    () =>
+      wh.verify('{"amount":100}', {
+        "webhook-id": `msg_1.${oldSec}`,
+        "webhook-timestamp": String(nowSec),
+        "webhook-signature": validOldSig,
+      }),
+    WebhookVerificationError
+  );
+
+  // Asymmetric sign() / signedContentHash() / verify() likewise reject '.' in msgId
+  const signer = new WebhookAsymmetricSigner(asymSecretKey);
+  const verifier = new WebhookAsymmetric(asymEndpointId, [asymPublicKey]);
+  assert.throws(
+    () =>
+      WebhookAsymmetric.signedContentHash(
+        asymEndpointId,
+        `msg_1.${oldSec}`,
+        new Date(nowSec * 1000),
+        '{"amount":100}'
+      ),
+    Error
+  );
+  const validOldAsymSig = signer.sign(
+    asymEndpointId,
+    "msg_1",
+    new Date(oldSec * 1000),
+    originalPayload
+  );
+  assert.throws(
+    () =>
+      verifier.verify('{"amount":100}', {
+        "webhook-id": `msg_1.${oldSec}`,
+        "webhook-timestamp": String(nowSec),
+        "webhook-signature": validOldAsymSig,
+      }),
+    WebhookVerificationError
+  );
+});

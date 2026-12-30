@@ -100,6 +100,9 @@ function parseHeaders(
   if (!msgSignature || !msgId || !msgTimestamp) {
     throw new WebhookVerificationError("Missing required headers");
   }
+  if (msgId.includes(".")) {
+    throw new WebhookVerificationError("Invalid Signature Headers");
+  }
 
   return { msgId, msgSignature, timestamp: verifyTimestamp(msgTimestamp) };
 }
@@ -152,6 +155,15 @@ function validateEndpointId(endpointId: string): void {
   }
   if (endpointId.includes(".")) {
     throw new Error('Endpoint ID can\'t contain ".".');
+  }
+}
+
+function validateMsgId(msgId: string): void {
+  if (typeof msgId !== "string" || msgId.length === 0) {
+    throw new Error("Message ID can't be empty.");
+  }
+  if (msgId.includes(".")) {
+    throw new Error('Message ID can\'t contain ".".');
   }
 }
 
@@ -236,6 +248,7 @@ export class Webhook {
    * are signed as sent. A string is signed as its UTF-8 encoding.
    */
   public sign(msgId: string, timestamp: Date, payload: string | Uint8Array): string {
+    validateMsgId(msgId);
     const bytes = payloadBytes(payload);
     const timestampNumber = Math.floor(timestamp.getTime() / 1000);
     const prefix = new TextEncoder().encode(`${msgId}.${timestampNumber}.`);
@@ -331,6 +344,7 @@ export class WebhookAsymmetric {
     payload: string | Uint8Array
   ): Uint8Array {
     validateEndpointId(endpointId);
+    validateMsgId(msgId);
     const bytes = payloadBytes(payload);
     const timestampNumber = Math.floor(timestamp.getTime() / 1000);
     const prefix = new TextEncoder().encode(`${endpointId}.${msgId}.${timestampNumber}.`);
