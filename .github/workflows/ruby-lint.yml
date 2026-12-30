@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        ruby-version: [3.3.14, 3.4.13, 4.0.10, 4.1.0]
+        ruby-version: ["3.3", "3.4", "4.0", "4.1"]
     defaults:
       run:
         working-directory: libraries/ruby
@@ -19,8 +19,6 @@ jobs:
       - name: Setup Ruby
         uses: ruby/setup-ruby@v1.349.0
         with:
-          # Use a minor series (not .ruby-version's exact patch) so CI always
-          # gets the latest prebuilt 3.4.x; newer runner images drop old patches.
           ruby-version: ${{ matrix.ruby-version }}
       - name: Install dependencies
         run: bundle install
