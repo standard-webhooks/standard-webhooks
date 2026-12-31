@@ -83,11 +83,12 @@ module StandardWebhooks
 
     # Verify the response to an endpoint verification challenge. Takes the challenge sent in
     # the `webhook-challenge` request header and the value of the `webhook-challenge-response`
-    # response header. Raises WebhookVerificationError if no matching signature is found.
+    # response header. Raises WebhookVerificationError if the header is missing (nil), or no
+    # matching signature is found.
     def verify_endpoint_verification_response(challenge, header)
       signature = endpoint_verification_response(challenge)
 
-      unless ::StandardWebhooks.secure_compare(header, signature)
+      if header.nil? || !::StandardWebhooks.secure_compare(header, signature)
         raise WebhookVerificationError, "No matching signature found"
       end
     end

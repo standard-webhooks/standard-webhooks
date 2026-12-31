@@ -306,6 +306,13 @@ describe StandardWebhooks::Webhook do
       .to raise_error(StandardWebhooks::WebhookVerificationError)
   end
 
+  it "verify challenge response rejects a missing header" do
+    wh = StandardWebhooks::Webhook.new("whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw")
+    challenge = "0njH7N3kV5eXPB+/eh+eoA2Ahvz2JgNp0iC/BLOl6yM="
+    expect { wh.verify_endpoint_verification_response(challenge, nil) }
+      .to raise_error(StandardWebhooks::WebhookVerificationError, "No matching signature found")
+  end
+
   it "challenge response depends on the secret" do
     wh = StandardWebhooks::Webhook.new("whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSx")
     response = wh.endpoint_verification_response("0njH7N3kV5eXPB+/eh+eoA2Ahvz2JgNp0iC/BLOl6yM=")

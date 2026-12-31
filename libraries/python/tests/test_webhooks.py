@@ -413,6 +413,13 @@ def test_verify_challenge_response_rejects_lists() -> None:
         )
 
 
+@pytest.mark.parametrize("header", [None, ""])
+def test_verify_challenge_response_missing_header(header: t.Optional[str]) -> None:
+    wh = Webhook("whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw")
+    with pytest.raises(WebhookVerificationError, match="Missing challenge response"):
+        wh.verify_endpoint_verification_response("0njH7N3kV5eXPB+/eh+eoA2Ahvz2JgNp0iC/BLOl6yM=", header)
+
+
 def test_challenge_response_depends_on_secret() -> None:
     wh = Webhook("whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSx")
     response = wh.endpoint_verification_response("0njH7N3kV5eXPB+/eh+eoA2Ahvz2JgNp0iC/BLOl6yM=")
@@ -739,6 +746,14 @@ def test_asymmetric_verify_challenge_response_rejects_wrong_response(header: str
     wh = WebhookAsymmetric(ASYM_ENDPOINT_ID, [OTHER_PUBLIC_KEY, ASYM_PUBLIC_KEY])
 
     with pytest.raises(WebhookVerificationError):
+        wh.verify_endpoint_verification_response(ASYM_CHALLENGE, header)
+
+
+@pytest.mark.parametrize("header", [None, ""])
+def test_asymmetric_verify_challenge_response_missing_header(header: t.Optional[str]) -> None:
+    wh = WebhookAsymmetric(ASYM_ENDPOINT_ID, [OTHER_PUBLIC_KEY, ASYM_PUBLIC_KEY])
+
+    with pytest.raises(WebhookVerificationError, match="Missing challenge response"):
         wh.verify_endpoint_verification_response(ASYM_CHALLENGE, header)
 
 

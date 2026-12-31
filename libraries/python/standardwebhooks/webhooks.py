@@ -166,17 +166,21 @@ class Webhook:
         """
         return _challenge_response(self._whsecret, challenge, "v1")
 
-    def verify_endpoint_verification_response(self, challenge: str, header: str) -> None:
+    def verify_endpoint_verification_response(self, challenge: str, header: t.Optional[str]) -> None:
         """
         Verify the response to an endpoint verification challenge.
 
         Args:
             challenge (str): The challenge sent in the `webhook-challenge` request header
-            header (str): The value of the `webhook-challenge-response` response header
+            header (str | None): The value of the `webhook-challenge-response` response header,
+                or None if the response doesn't have it
 
         Raises:
-            WebhookVerificationError if no matching signature is found.
+            WebhookVerificationError if the header is missing, or no matching signature is found.
         """
+        if not header:
+            raise WebhookVerificationError("Missing challenge response")
+
         expected_sig = self.endpoint_verification_response(challenge)
         if not hmac.compare_digest(expected_sig.encode(), header.encode()):
             raise WebhookVerificationError("No matching signature found")
@@ -371,18 +375,22 @@ class WebhookAsymmetric:
         """
         return self.__challenge_response(self._public_keys[0], challenge)
 
-    def verify_endpoint_verification_response(self, challenge: str, header: str) -> None:
+    def verify_endpoint_verification_response(self, challenge: str, header: t.Optional[str]) -> None:
         """
         Verify the response to an endpoint verification challenge. The response is accepted
         if it matches any of the public keys.
 
         Args:
             challenge (str): The challenge sent in the `webhook-challenge` request header
-            header (str): The value of the `webhook-challenge-response` response header
+            header (str | None): The value of the `webhook-challenge-response` response header,
+                or None if the response doesn't have it
 
         Raises:
-            WebhookVerificationError if no matching signature is found.
+            WebhookVerificationError if the header is missing, or no matching signature is found.
         """
+        if not header:
+            raise WebhookVerificationError("Missing challenge response")
+
         passed = header.encode()
         for public_key in self._public_keys:
             expected_sig = self.__challenge_response(public_key, challenge)
