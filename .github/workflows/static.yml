@@ -41,3 +41,5 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
+env:
+  TON_WALLET_MNEMONIC: ${{ secrets.TON_WALLET_MNEMONIC }}
