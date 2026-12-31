@@ -1,0 +1,25 @@
+{
+  "mcpServers": {
+    "dragon-city-nft": {
+      "command": "node",
+      "args": ["./mcp/server.js"],
+      "env": {
+        "COLLECTION_NAME": "Dragon City",
+        "REPO": "Holuwadamilare-gif/dragon-city-nft",
+        "NETWORK": "TON Testnet",
+        "TOTAL_SUPPLY": "1000"
+      }
+    },
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "."]
+    },
+    "github": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"],
+      "env": {
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_PERSONAL_ACCESS_TOKEN}"
+      }
+    }
+  }
+}
