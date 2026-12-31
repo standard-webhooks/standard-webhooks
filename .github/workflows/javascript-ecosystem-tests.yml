@@ -30,18 +30,18 @@ jobs:
             only: non-node
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: ${{ matrix.node-version }}
 
-      - uses: denoland/setup-deno@v2
+      - uses: denoland/setup-deno@v2.0.5
         if: matrix.only == 'non-node'
         with:
           deno-version: v2.x
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@v2.2.0
         if: matrix.only == 'non-node'
 
       - name: Install modules

@@ -43,12 +43,63 @@ describe StandardWebhooks::Webhook do
     it "rejects empty webhook secrets" do
       expect { StandardWebhooks::Webhook.new("") }.to raise_error(StandardWebhooks::EmptyWebhookSecretError)
       expect { StandardWebhooks::Webhook.new("whsec_") }.to raise_error(StandardWebhooks::EmptyWebhookSecretError)
+      expect { StandardWebhooks::Webhook.new(raw_secret: "") }.to raise_error(StandardWebhooks::EmptyWebhookSecretError)
+    end
+
+    it "uses raw_secret as the key without base64-decoding it" do
+      testPayload = TestPayload.new
+      wh = StandardWebhooks::Webhook.new(raw_secret: Base64.decode64(DEFAULT_SECRET))
+
+      expect(wh.verify(testPayload.payload, testPayload.headers)).to eq(JSON.parse(testPayload.payload))
+    end
+
+    it "copies raw_secret, so changing the string later does not change the key" do
+      raw_secret = +"key"
+      wh = StandardWebhooks::Webhook.new(raw_secret: raw_secret)
+
+      expect { raw_secret << "changed" }.not_to change { wh.sign(DEFAULT_MSG_ID, 1649367553, DEFAULT_PAYLOAD) }
+    end
+
+    it "rejects passing both secret and raw_secret" do
+      expect {
+        StandardWebhooks::Webhook.new(DEFAULT_SECRET, raw_secret: Base64.decode64(DEFAULT_SECRET))
+      }.to raise_error(ArgumentError, "pass either secret or raw_secret, not both")
+    end
+
+    it "rejects passing neither secret nor raw_secret" do
+      expect { StandardWebhooks::Webhook.new }.to raise_error(ArgumentError, "must pass secret or raw_secret")
+      expect { StandardWebhooks::Webhook.new(nil) }.to raise_error(ArgumentError, "must pass secret or raw_secret")
     end
   end
 
   describe ".new_using_raw_bytes" do
     it "rejects empty webhook secrets" do
-      expect { StandardWebhooks::Webhook.new("") }.to raise_error(StandardWebhooks::EmptyWebhookSecretError)
+      expect { StandardWebhooks::Webhook.new_using_raw_bytes([]) }.to raise_error(StandardWebhooks::EmptyWebhookSecretError)
+    end
+
+    it "uses the bytes as the key without base64-decoding them" do
+      testPayload = TestPayload.new
+      wh = StandardWebhooks::Webhook.new_using_raw_bytes(Base64.decode64(DEFAULT_SECRET).bytes)
+
+      expect(wh.verify(testPayload.payload, testPayload.headers)).to eq(JSON.parse(testPayload.payload))
+    end
+
+    it "signs the same as the equivalent base64 secret" do
+      raw_key = Array.new(64) { |i| (i * 37 + 200) % 256 }
+      from_raw = StandardWebhooks::Webhook.new_using_raw_bytes(raw_key)
+      from_base64 = StandardWebhooks::Webhook.new("whsec_" + Base64.strict_encode64(raw_key.pack("C*")))
+
+      expect(from_raw.sign(DEFAULT_MSG_ID, 1649367553, DEFAULT_PAYLOAD))
+        .to eq(from_base64.sign(DEFAULT_MSG_ID, 1649367553, DEFAULT_PAYLOAD))
+    end
+
+    it "accepts a key whose bytes spell the secret prefix" do
+      raw_key = "whsec_"
+      from_raw = StandardWebhooks::Webhook.new_using_raw_bytes(raw_key.bytes)
+      from_base64 = StandardWebhooks::Webhook.new(Base64.strict_encode64(raw_key))
+
+      expect(from_raw.sign(DEFAULT_MSG_ID, 1649367553, DEFAULT_PAYLOAD))
+        .to eq(from_base64.sign(DEFAULT_MSG_ID, 1649367553, DEFAULT_PAYLOAD))
     end
   end
 

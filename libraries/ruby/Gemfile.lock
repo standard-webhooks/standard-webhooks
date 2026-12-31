@@ -27,6 +27,8 @@ GEM
 PLATFORMS
   arm64-darwin-24
   arm64-darwin-25
+  arm64-darwin-26
+  arm64-darwin-27
   x86_64-linux
 
 DEPENDENCIES
@@ -36,4 +38,4 @@ DEPENDENCIES
   standardwebhooks!
 
 BUNDLED WITH
-   2.4.13
+  4.1.4
