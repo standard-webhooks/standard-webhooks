@@ -70,10 +70,10 @@ if challenge:
     return
 ```
 
-Verifying the response as a producer (raises `WebhookVerificationError` if it doesn't match):
+Verifying the response as a producer (raises `WebhookVerificationError` if it is missing or doesn't match):
 
 ```python
-wh.verify_endpoint_verification_response(challenge, response_headers["webhook-challenge-response"])
+wh.verify_endpoint_verification_response(challenge, response_headers.get("webhook-challenge-response"))
 ```
 
 # Development
