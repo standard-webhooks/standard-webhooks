@@ -1,0 +1,2 @@
+env:
+  TON_WALLET_MNEMONIC: ${{ secrets.TON_WALLET_MNEMONIC }}
