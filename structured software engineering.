@@ -1,0 +1,22 @@
+dragon-city-platform/
+├── README.md
+├── package.json          ← os: win32, darwin, linux
+├── Dockerfile
+├── LICENSE
+├── collection.json
+├── packages.json
+├── attributes.json
+├── src/
+│   ├── server.js         ← http://localhost:14831
+│   ├── validate.js
+│   └── index.js
+├── docs/
+│   ├── ARCHITECTURE.md
+│   └── API.md
+├── scripts/
+│   ├── install.bat / start.bat   ← Windows
+│   └── install.sh / start.sh     ← macOS / Linux
+├── tests/platform.test.js
+└── .github/workflows/
+    ├── ci.yml            ← tests on ubuntu + windows + macos
+    └── release.yml       ← zip download on v* tag
