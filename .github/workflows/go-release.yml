@@ -12,6 +12,7 @@ jobs:
   tag:
     name: Go Release
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: Release
 
     steps:
